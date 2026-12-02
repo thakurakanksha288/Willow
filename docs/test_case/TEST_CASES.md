@@ -98,39 +98,8 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 4: `WLW-CAT-004` — Unbranded / Loose Regional Food Heuristic Fallback
-- **Module:** Unbranded Regional Food Fallback (`classifier.py`)
-- **Objective:** Provide category-level risk profile for unlabelled Indian foods (e.g. samosa, kachori) when packaging lacks an ingredient list.
-- **Test Type:** Fallback / Boundary
-- **Preconditions:** Categories table populated with keyword classifiers and baseline generic risk scores.
-- **Test Data:** Product Name: `"Loose Samosa"`, Ingredients: `[]` (Empty list).
-- **Test Steps:**
-  1. Send `POST /api/analyze` with empty ingredients and product name `"Loose Samosa"`.
-  2. Verify auto-detection of food category via keyword mapping.
-  3. Verify `is_fallback: true` and cautionary fallback note.
-- **Expected Result:** HTTP 200 OK. Category detected as `"Namkeen / Fried Snacks"`. Returns `is_fallback: true` with health advisory on trans fats and deep-frying reuse.
-- **Actual Result:** HTTP 200 OK. Category `"Namkeen / Fried Snacks"`, `is_fallback: true`, generic risk score: 45.
-- **Status:** **PASSED** | **Priority:** Medium | **Evidence:** `LOG-CAT-04`
 
----
-
-### Case 5: `WLW-OFF-005` — Open Food Facts (OFF) Enrichment
-- **Module:** Open Food Facts Integration (`off_service.py`)
-- **Objective:** Enrich scan data with global Nutri-Score, NOVA food processing index, and 100g nutrient breakdown.
-- **Test Type:** Positive Integration Test
-- **Preconditions:** Internet connectivity enabled; Open Food Facts JSON API reachable.
-- **Test Data:** Barcode: `"737628064502"` or Product Name: `"Oreo Original"`.
-- **Test Steps:**
-  1. Send `POST /api/off/lookup` with barcode or product name.
-  2. Verify response contains `found: true`.
-  3. Validate `nutriscore_grade` (`a` to `e`) and `nova_group` ($1$ to $4$).
-- **Expected Result:** HTTP 200 OK. Returns `found: true`, `nutriscore_grade: "d"`, and `nova_group: 4` (ultra-processed).
-- **Actual Result:** HTTP 200 OK. NutriScore grade `d`, NOVA group 4, per-100g sugars: 38g.
-- **Status:** **PASSED** | **Priority:** Medium | **Evidence:** `LOG-OFF-05`
-
----
-
-### Case 6: `WLW-GEM-006` — Gemini AI Safety & Dosage Dependency Analysis
+### Case 4: `WLW-GEM-004` — Gemini AI Safety & Dosage Dependency Analysis
 - **Module:** Gemini Analysis Service (`services/gemini_analysis_service.py`)
 - **Objective:** Perform AI evaluation of flagged ingredients to return scientific explanations, regulatory limits, dosage dependency, and consumer precautions.
 - **Test Type:** Positive AI Analysis
@@ -146,7 +115,7 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 7: `WLW-MAC-007` — Anti-Hallucination: Null Macronutrients When No Label Present
+### Case 5: `WLW-MAC-005` — Anti-Hallucination: Null Macronutrients When No Label Present
 - **Module:** Gemini Analysis Service — Macronutrient Guardrails
 - **Objective:** Enforce strict anti-hallucination constraint: Gemini must NEVER invent numerical macronutrients when only ingredient lists are provided.
 - **Test Type:** Critical Boundary / Safety Rule
@@ -163,7 +132,7 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 8: `WLW-MAC-008` — Accurate Macronutrient Population from Nutrition Panel
+### Case 6: `WLW-MAC-006` — Accurate Macronutrient Population from Nutrition Panel
 - **Module:** Gemini Analysis Service — Macronutrient Extraction
 - **Objective:** Accurately extract and populate numerical macronutrients when a nutrition facts panel is supplied.
 - **Test Type:** Positive Functional Test
@@ -192,7 +161,7 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 9: `WLW-ALT-009` — Gemini AI Healthier Alternatives & Additive Elimination
+### Case 7: `WLW-ALT-007` — Gemini AI Healthier Alternatives & Additive Elimination
 - **Module:** AI Healthier Alternatives Engine (`routes/analysis_routes.py`, `services/gemini_analysis_service.py`)
 - **Objective:** Generate intelligent, culturally-tailored healthier food swaps that specifically eliminate detected harmful ingredients.
 - **Test Type:** Positive AI Feature Test
@@ -217,7 +186,7 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 10: `WLW-RES-010` — Gemini API Quota Exhaustion & Database Failover
+### Case 8: `WLW-RES-008` — Gemini API Quota Exhaustion & Database Failover
 - **Module:** Fault Tolerance & Database Fallback Architecture
 - **Objective:** Ensure zero application crashes when Gemini API encounters rate limits (`429 RESOURCE_EXHAUSTED`), timeouts, or offline status.
 - **Test Type:** Resilience / Fault Injection Test
@@ -233,7 +202,7 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 11: `WLW-SEC-011` — User Registration, PBKDF2 Password Hashing & JWT Auth
+### Case 9: `WLW-SEC-009` — User Registration, PBKDF2 Password Hashing & JWT Auth
 - **Module:** Authentication & Security Engine (`security.py`, `api_server.py`)
 - **Objective:** Verify secure credential storage via PBKDF2 with random salt and authenticated API session access via JWT tokens.
 - **Test Type:** Security & Identity Test
@@ -257,7 +226,7 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 12: `WLW-DAT-012` — Scan History Persistence & Bookmarking (Favorites)
+### Case 10: `WLW-DAT-010` — Scan History Persistence & Bookmarking (Favorites)
 - **Module:** Scan History & Favorites (`api_server.py`)
 - **Objective:** Verify user scans are persisted in database and can be bookmarked/favorited across user sessions.
 - **Test Type:** State Persistence / Functional Test
@@ -274,7 +243,7 @@ To validate the reliability, security, accuracy, anti-hallucination constraints,
 
 ---
 
-### Case 13: `WLW-INP-013` — Input Sanitization & Unknown Ingredient Isolation
+### Case 11: `WLW-INP-011` — Input Sanitization & Unknown Ingredient Isolation
 - **Module:** Extraction Parser & Tokenizer (`extraction/parser.py`)
 - **Objective:** Handle noisy OCR text with mixed delimiters, percentages, and unrecognized proprietary herbs without crashing classifier.
 - **Test Type:** Boundary / Robustness Test
