@@ -760,20 +760,17 @@ Gantt chart PDF in docs/}}
 \textbf{ID} & \textbf{Module} & \textbf{Test case} & \textbf{Expected result} & \textbf{Status} \\
 \hline
 \endhead
-TC-01 & Parser & Comma- and semicolon-separated list & Split into separate items & Pass \\ \hline
+TC-01 & Parser & Comma- and semicolon-separated list; empty input & Split into separate items; empty list, no crash & Pass \\ \hline
 TC-02 & Parser & Nested group \texttt{Raising Agents (INS 500(ii))} & Kept as one ingredient & Pass \\ \hline
-TC-03 & Parser & Prefix \texttt{INGREDIENTS:} present & Prefix stripped & Pass \\ \hline
-TC-04 & Parser & Extra whitespace and line breaks & Whitespace normalised & Pass \\ \hline
-TC-05 & Parser & Empty input & Empty list, no crash & Pass \\ \hline
-TC-06 & Pipeline & Synthetic Indian label with INS codes & 8 of 8 ingredients parsed & Pass \\ \hline
-TC-07 & API & \texttt{POST /extract} with valid image & 200 JSON with ingredients, raw text, confidence, provider & Pass \\ \hline
-TC-08 & API & Request without image field & 400 with readable message & Pass \\ \hline
-TC-09 & API & Unsupported file type & 400 with readable message & Pass \\ \hline
-TC-10 & Classification & Ingredient with a harm rule in the DB & Flagged with effect and source & \confirm{status} \\ \hline
-TC-11 & Classification & Alias or INS code of a known ingredient & Matched to canonical ingredient & \confirm{status} \\ \hline
-TC-12 & Fallback & Photo with no printed ingredient list & Category identified, labelled generic estimate & \confirm{status} \\ \hline
-TC-13 & Alternatives & Product in a known category & Same-category alternatives, comparable price & \confirm{status} \\ \hline
-TC-14 & Frontend & Capture and upload from the app & Results screen displayed & \confirm{status} \\ \hline
+TC-03 & Parser & Prefix \texttt{INGREDIENTS:} present; extra whitespace and line breaks & Prefix stripped; whitespace normalised & Pass \\ \hline
+TC-04 & Pipeline & Synthetic Indian label with INS codes & 8 of 8 ingredients parsed & Pass \\ \hline
+TC-05 & API & \texttt{POST /extract} with valid image & 200 JSON with ingredients, raw text, confidence, provider & Pass \\ \hline
+TC-06 & API & Request without image field & 400 with readable message & Pass \\ \hline
+TC-07 & API & Unsupported file type & 400 with readable message & Pass \\ \hline
+TC-08 & Classification & Ingredient (or its alias / INS code) with a harm rule in the DB & Matched and flagged with effect and source & \confirm{status} \\ \hline
+TC-09 & Fallback & Photo with no printed ingredient list & Category identified, labelled generic estimate & \confirm{status} \\ \hline
+TC-10 & Alternatives & Product in a known category & Same-category alternatives, comparable price & \confirm{status} \\ \hline
+TC-11 & Frontend & Capture and upload from the app & Results screen displayed & \confirm{status} \\ \hline
 \caption{Test cases.}
 \end{longtable}
 
