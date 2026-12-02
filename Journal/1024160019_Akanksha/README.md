@@ -161,16 +161,40 @@ In our two-person team, my primary focus has been **Frontend Mobile Engineering 
 
 ---
 
+### 📌 Week 11: Deployment & Collaboration UML Diagrams and AI Results Integration (Nov 3 – Nov 9, 2026)
+- **Focus:** Completing the remaining architectural UML diagrams and integrating structured AI safety & alternatives responses into the Flutter client.
+- **What I Did:**
+  - Designed and exported the **Deployment Diagram** (`docs/diagrams/Deployment_diagram/Deployment_Diagram.drawio`, `.png`) mapping client devices, Flask API server, SQLite (`willow.db`), and external Gemini / Open Food Facts cloud services.
+  - Designed and exported the **Collaboration Diagram** (`docs/diagrams/Collaboration_diagram/Collabration_diagram.drawio`, `collaboration_diagram.png`) detailing object-level message passing across the scan and classification workflow, and standardized diagram filenames across `docs/diagrams/`.
+  - Updated Flutter data models (`lib/model/scan_model.dart`), network services (`lib/services/ingredient_scanner_service.dart`), `results_screen.dart`, and `alternatives_screen.dart` to render Gemini AI nutritional assessments, dosage-dependent additive warnings, and price-banded healthier swaps.
+- **Key Takeaways & Challenges:** Completing the Deployment and Collaboration diagrams rounded out the full Software Engineering UML suite and aligned client/server responsibilities ahead of final integration.
+
+---
+
+### 📌 Week 12: Product Comparison, FSSAI Glossary, Web Support & Final Polish (Nov 10 – Dec 2, 2026)
+- **Focus:** Advanced consumer features, cross-platform Flutter Web camera support, UI modularization, and final project sign-off.
+- **What I Did:**
+  - Built three major new user-facing features in Flutter:
+    - **Head-to-Head Product Comparison** (`lib/screens/compare_products_screen.dart`): Side-by-side comparison of two scanned products across Willow Score, high-risk additive count, and nutritional breakdown.
+    - **Searchable FSSAI Additive Glossary** (`lib/screens/fssai_glossary_screen.dart`): Interactive compendium backed by `/api/ingredients` with topic filters (Food Colours, Preservatives, Sweeteners, etc.).
+    - **Personal Dietary Watchlist** (`lib/services/dietary_watchlist_service.dart`): Persistent `SharedPreferences`-backed custom allergen and ingredient alerts.
+  - Added **Flutter Web camera support** (`lib/widgets/web_camera_view.dart`, `web_camera_view_web.dart`, `web_camera_view_stub.dart`, `web/index.html`, `web/manifest.json`) so Willow runs seamlessly in both mobile and web browsers.
+  - Refactored UI components into modular widget libraries (`willow_ui.dart`, `willow_controls.dart`, `willow_motion.dart`, `willow_progress.dart`, `results_sections.dart`), streamlined authentication into `login_screen.dart`, updated `test/widget_test.dart`, and refined the static web prototype (`codes/frontend/index.html`, `script.js`).
+  - Verified final integration with Aditya’s backend (`commit 30809e8` / `12750c1`) and finalized all documentation and UML artifacts for project submission.
+- **Key Takeaways & Challenges:** Modularizing the widget layer and adding conditional web camera imports allowed Willow to ship as a cohesive, cross-platform application without duplicating screen logic.
+
+---
+
 ## 🛠️ My Tech Stack & Tools
 
 | Component | Technologies & Tools |
 | :--- | :--- |
-| **Mobile Frontend** | Flutter, Dart (StatefulWidgets, Provider/State, Async Streams) |
-| **Mobile Packages** | `camera`, `image_picker`, `http`, `shared_preferences`, `google_fonts` |
+| **Mobile & Web Frontend** | Flutter, Dart (Flutter Web, StatefulWidgets, ChangeNotifier, Async Streams) |
+| **Mobile & Web Packages** | `camera`, `image_picker`, `http`, `shared_preferences`, `google_fonts` |
 | **Web Prototype** | HTML5, CSS3, Modern JavaScript (Vanilla), Responsive Design |
-| **UI/UX Design & Styling** | Custom Design Tokens (`app_theme.dart`), Willow Sticker Aesthetic (`sticker_layer.dart`) |
-| **UML & System Modeling** | Draw.io (DFD L0/L1/L2, Use Case, ER, Activity, Sequence, Class Diagrams) |
-| **Hosting & Documentation** | GitHub Pages, Markdown, LaTeX (`project_report.tex`, `proposal.tex`), PowerPoint |
+| **UI/UX Design & Styling** | Custom Design Tokens (`app_theme.dart`), Modular Widgets (`willow_ui.dart`, `willow_motion.dart`, `willow_controls.dart`) |
+| **UML & System Modeling** | Draw.io (DFD L0/L1/L2, Use Case, ER, Activity, Sequence, Class, Collaboration, Deployment Diagrams) |
+| **Hosting & Documentation** | GitHub Pages, Markdown, LaTeX (`willow_report.tex`, `proposal.tex`), PowerPoint |
 | **Version Control** | Git, GitHub (Branching, Merge Resolution, Pull Requests) |
 
 ---
@@ -179,25 +203,18 @@ In our two-person team, my primary focus has been **Frontend Mobile Engineering 
 
 | System Domain | Aditya Gupta (1024160001) | Akanksha Thakur (1024160019) | Split |
 | :--- | :--- | :--- | :---: |
-| **Vision & Image Pipeline** | Gemini Vision API integration, Tesseract fallback, `parser.py`, unit test suite | Mobile camera controller, image picker, real-time quality validation alerts | **50 / 50** |
-| **Safety Engine & Data** | FSSAI additive curation (150+ items, 300+ aliases), risk scoring algorithm, DB engine | Entity-Relationship (ER) model design, category risk profiling, UI data display | **50 / 50** |
-| **Architecture & Modeling** | Core architectural boundaries, API route contracts, latency optimization | UML diagrams (DFD L0/L1/L2, Use Cases, ER, Activity, Sequence, Class diagrams) | **50 / 50** |
-| **User Interfaces** | REST API endpoints, auth routes, database query services, security middleware | Flutter mobile app (all screens), design system, theme tokens, sticker layer | **50 / 50** |
-| **Research & Docs** | Project proposal LaTeX, report methodology & results, performance evaluation | Pitch deck PPT, Web prototype (HTML/CSS/JS), report introduction & literature review | **50 / 50** |
+| **Vision & Image Pipeline** | Gemini Vision & Analysis SDK, Tesseract fallback, `parser.py`, `image_quality.py` | Mobile & Web camera controllers, image picker, real-time quality validation alerts | **50 / 50** |
+| **Safety Engine & Data** | FSSAI additive curation (150+ items, 300+ aliases), deterministic + AI hybrid scoring, `willow.db` | ER model design, category risk profiling, FSSAI Glossary & Dietary Watchlist UI | **50 / 50** |
+| **Architecture & Modeling** | Core architectural boundaries, API route contracts, latency & failover optimization | Complete UML suite (DFD L0/L1/L2, Use Case, ER, Activity, Sequence, Class, Collaboration, Deployment) | **50 / 50** |
+| **User Interfaces** | REST API endpoints (`/extract`, `/analyze-product`, `/ingredients`, `/alternatives`), auth & security | Flutter mobile & web app (Scanner, Results, Compare, Glossary, History, Profile), modular design system | **50 / 50** |
+| **Testing, Research & Docs** | Project proposal LaTeX, 13 SE Test Cases & Excel workbook, Gantt chart, performance benchmarks | Pitch deck PPT, Web prototype (HTML/CSS/JS), report introduction & literature review, UI widget tests | **50 / 50** |
 
 ---
 
-## 📈 Current Project Status & Achievements
+## 🏁 Final Project Status & Achievements (Completed)
 
-1. **Complete Cross-Platform App:** 9 fully styled Flutter screens covering authentication, camera capture, ingredient review, safety results, alternatives, history, and profile.
-2. **Cohesive Design System:** Implemented modern, accessible theme tokens and approachable sticker visual language.
-3. **Formal Software Engineering Models:** Complete UML suite delivered (DFDs, Use Cases, ER Diagram, Activity Diagrams, Sequence Diagram, Class Diagram).
-4. **Resilient User Flow:** Interactive review step and smart fallback profiles empower users even on imperfect scans and unlabelled local foods.
-5. **Offline Readiness:** Scan history and cached records allow seamless browsing without continuous network connectivity.
-
----
-
-## 🚀 Next Steps
-- Conduct pilot user usability testing with 10–15 college students and record UX feedback scores.
-- Add regional language UI localization (Hindi language toggle).
-- Finalize capstone demonstration video and final project documentation.
+1. **Complete Cross-Platform Application:** Full Flutter Mobile & Web app featuring camera scanning, ingredient review, AI & FSSAI safety results, head-to-head product comparison, searchable FSSAI glossary, dietary watchlist, scan history, and user profile.
+2. **Cohesive Modular Design System:** Centralized theme tokens (`app_theme.dart`) and reusable motion, progress, and control widgets (`willow_ui.dart`, `willow_motion.dart`, `willow_controls.dart`, `willow_progress.dart`).
+3. **Complete UML & SE Documentation:** Full diagram suite delivered (DFD L0/L1/L2, Use Cases, ER, Activity, Sequence, Class, Collaboration, and Deployment Diagrams).
+4. **Resilient & Verified User Flow:** Interactive review step, smart local-food fallback, offline history caching, and updated widget tests (`test/widget_test.dart`) ensure reliability across edge cases.
+5. **Project Completed & Merged:** All frontend, backend, testing, and documentation deliverables are finalized and merged into `main`.

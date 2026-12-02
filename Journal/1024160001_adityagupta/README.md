@@ -149,17 +149,42 @@ In our two-person team, my primary focus has been **Backend Architecture, Comput
 
 ---
 
+### 📌 Week 11: Gemini AI Safety Analysis, Alternatives Engine & Formal Test Suite (Nov 3 – Nov 9, 2026)
+- **Focus:** Structured AI toxicological analysis, anti-hallucination constraints, and formal Software Engineering testing.
+- **What I Did:**
+  - Integrated structured **Google GenAI SDK** safety and nutritional analysis (`codes/OCR/extractor/services/gemini_analysis_service.py`, `config/settings.py`, `routes/analysis_routes.py`):
+    - Defined strict Pydantic schemas (`FlaggedIngredient`, `Macronutrients`, `ProductAnalysis`) enforcing `null` macronutrient integrity whenever a nutrition label is absent.
+    - Added `/api/analyze-product` and `/api/alternatives` endpoints alongside `services/ingredient_extraction_service.py`.
+    - Implemented automatic database fallback when API quota limits (`429 RESOURCE_EXHAUSTED`) or network errors occur.
+  - Authored and executed the **13-case Software Engineering Test Specification** (`docs/TEST_CASES_DOCUMENT.md`, `docs/willow_test_cases.csv`, `docs/Willow_Test_Cases.xlsx`, `tests/test_gemini_analysis.py`):
+    - Covered OCR extraction, blurry image rejection, FSSAI classification, Open Food Facts enrichment, macronutrient anti-hallucination, failover resilience, and PBKDF2/JWT security.
+    - Achieved a **100% pass rate (13/13 cases passed, 0 failed)**.
+- **Key Takeaways & Challenges:** Combining Pydantic schema validation with deterministic FSSAI database lookups gives users rich, dosage-aware explanations without sacrificing factual traceability.
+
+---
+
+### 📌 Week 12: Backend Stabilization, Glossary API & Final Project Sign-off (Nov 10 – Dec 2, 2026)
+- **Focus:** Final API hardening, FSSAI glossary endpoint, pipeline verification, and project completion.
+- **What I Did:**
+  - Expanded `api_server.py`, `database.py`, `image_quality.py`, `extraction/gemini_vision.py`, and `extraction/parser.py` to power the searchable `/api/ingredients` FSSAI glossary endpoint, improved ingredient tokenization, and updated `willow.db`.
+  - Updated `tests/run_pipeline_demo.py` and `tests/results.json` for end-to-end pipeline verification across real packaging samples.
+  - Resolved final integration and payload serialization bugs (`commit 12750c1`) in coordination with Akanksha’s new Flutter comparison, glossary, and watchlist screens.
+  - Updated `docs/Willow_gantt_chart.xlsx` and finalized all backend code, test artifacts, and repository documentation for semester submission.
+- **Key Takeaways & Challenges:** End-to-end integration testing between the Flask backend and both Flutter mobile and web clients ensured zero schema mismatches at project handoff.
+
+---
+
 ## 🛠️ My Tech Stack & Tools
 
 | Component | Technologies & Tools |
 | :--- | :--- |
-| **Backend & APIs** | Python, Flask, REST API Architecture, HTTP Multipart Streaming |
-| **OCR & Multimodal Vision** | Google Gemini Vision API, Tesseract OCR (`pytesseract`), Pillow, OpenCV |
+| **Backend & APIs** | Python, Flask, REST API Architecture, Pydantic, HTTP Multipart Streaming |
+| **OCR & Multimodal Vision** | Google GenAI SDK (Gemini Vision & Analysis), Tesseract OCR (`pytesseract`), Pillow, OpenCV |
 | **Database & ORM** | SQLite (`willow.db`), PostgreSQL Schema, Relational Indexing, SQL DDL |
 | **Data Sources** | FSSAI Food Additives Compendium, Open Food Facts India, Kaggle |
 | **Security & Auth** | PBKDF2 Password Hashing, SHA-256, Session/JWT Tokens, Rate Limiting |
-| **Testing & Quality** | PyTest, Unit Testing, API Integration Testing (`test_api.py`), Benchmarking |
-| **Version Control & Docs**| Git, GitHub, LaTeX (`project_report.tex`, `proposal.tex`), Markdown |
+| **Testing & Quality** | PyTest, Unit Testing, API Integration Testing (`test_api.py`, `test_gemini_analysis.py`), 13 SE Test Cases |
+| **Version Control & Docs**| Git, GitHub, LaTeX (`willow_report.tex`, `proposal.tex`), Markdown, Excel |
 
 ---
 
@@ -167,25 +192,18 @@ In our two-person team, my primary focus has been **Backend Architecture, Comput
 
 | System Domain | Aditya Gupta (1024160001) | Akanksha Thakur (1024160019) | Split |
 | :--- | :--- | :--- | :---: |
-| **Vision & Image Pipeline** | Gemini Vision API integration, Tesseract fallback, `parser.py`, unit test suite | Mobile camera controller, image picker, real-time quality validation alerts | **50 / 50** |
-| **Safety Engine & Data** | FSSAI additive curation (150+ items, 300+ aliases), risk scoring algorithm, DB engine | Entity-Relationship (ER) model design, category risk profiling, UI data display | **50 / 50** |
-| **Architecture & Modeling** | Core architectural boundaries, API route contracts, latency optimization | UML diagrams (DFD L0/L1/L2, Use Cases, ER, Activity, Sequence, Class diagrams) | **50 / 50** |
-| **User Interfaces** | REST API endpoints, auth routes, database query services, security middleware | Flutter mobile app (all screens), design system, theme tokens, sticker layer | **50 / 50** |
-| **Research & Docs** | Project proposal LaTeX, report methodology & results, performance evaluation | Pitch deck PPT, Web prototype (HTML/CSS/JS), report introduction & literature review | **50 / 50** |
+| **Vision & Image Pipeline** | Gemini Vision & Analysis SDK, Tesseract fallback, `parser.py`, `image_quality.py` | Mobile & Web camera controllers, image picker, real-time quality validation alerts | **50 / 50** |
+| **Safety Engine & Data** | FSSAI additive curation (150+ items, 300+ aliases), deterministic + AI hybrid scoring, `willow.db` | ER model design, category risk profiling, FSSAI Glossary & Dietary Watchlist UI | **50 / 50** |
+| **Architecture & Modeling** | Core architectural boundaries, API route contracts, latency & failover optimization | Complete UML suite (DFD L0/L1/L2, Use Case, ER, Activity, Sequence, Class, Collaboration, Deployment) | **50 / 50** |
+| **User Interfaces** | REST API endpoints (`/extract`, `/analyze-product`, `/ingredients`, `/alternatives`), auth & security | Flutter mobile & web app (Scanner, Results, Compare, Glossary, History, Profile), modular design system | **50 / 50** |
+| **Testing, Research & Docs** | Project proposal LaTeX, 13 SE Test Cases & Excel workbook, Gantt chart, performance benchmarks | Pitch deck PPT, Web prototype (HTML/CSS/JS), report introduction & literature review, UI widget tests | **50 / 50** |
 
 ---
 
-## 📈 Current Project Status & Achievements
+## 🏁 Final Project Status & Achievements (Completed)
 
-1. **Working End-to-End System:** Mobile capture → Backend extraction → FSSAI scoring → Result display is fully functional.
-2. **Hallucination-Free Scoring:** Sourced from 150+ curated additives with official FSSAI regulatory references.
-3. **Smart Fallback:** Unbranded local foods receive generic, estimated category safety profiles.
-4. **Performance:** Median Time-to-Result is ~3.8 seconds, comfortably beating the 5-second project benchmark.
-5. **Security & Accounts:** User registration, password hashing, and persistent scan history are live.
-
----
-
-## 🚀 Next Steps
-- Pilot testing with 10–15 diverse users on real Indian food products.
-- Expanding the regional language alias dictionary (Hindi common names).
-- Final semester report preparation and capstone presentation.
+1. **Completed End-to-End System:** Full-stack pipeline from Mobile/Web camera capture → OCR & Gemini Vision extraction → Deterministic FSSAI + Gemini AI safety analysis → Price-banded healthier alternatives is complete and verified.
+2. **Hallucination-Free & Traceable Scoring:** Sourced from 150+ curated FSSAI additives and 300+ aliases, with strict Pydantic `null` enforcement for missing nutrition labels and automatic offline/database failover.
+3. **Smart Local-Food Fallback:** Unbranded Indian foods receive generic, estimated category safety profiles clearly tagged as estimated.
+4. **Verified Quality & Performance:** Median Time-to-Result is ~3.8 seconds (beating the 5.0s target), and all **13/13 formal Software Engineering test cases** passed (100% pass rate).
+5. **All Semester Deliverables Finalized:** Codebase, database (`willow.db`), 13-case test workbook (`Willow_Test_Cases.xlsx`), complete UML diagram suite, Gantt chart, and academic documentation are complete and merged into `main`.

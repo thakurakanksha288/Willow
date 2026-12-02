@@ -1,0 +1,867 @@
+\documentclass{report}
+
+% ---------- Packages ----------
+\usepackage[margin=1in]{geometry}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[T1]{fontenc}
+\usepackage{parskip}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.multipart,shapes.misc,fit,calc,backgrounds}
+
+% Define custom colors
+\definecolor{navy}{RGB}{0, 32, 96}
+\definecolor{muted}{RGB}{100, 100, 100}
+
+% Items still to be confirmed against the repository / lab records
+\newcommand{\confirm}[1]{\textcolor{red!70!black}{\textbf{\small[CONFIRM: #1]}}}
+
+% ---------- Section styling ----------
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{navy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{navy}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{18pt}{8pt}
+\titlespacing*{\subsection}{0pt}{12pt}{6pt}
+\captionsetup{font=small,labelfont=bf}
+
+% ---------- Header/Footer ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\small\color{muted}Willow --- End-Semester Project Report}
+\fancyfoot[R]{\small\color{muted}\thepage}
+
+% ---------- TikZ styles ----------
+\tikzset{
+  box/.style={draw=navy,fill=navy!8,rounded corners=2pt,align=center,
+              minimum height=0.9cm,font=\small,inner sep=4pt},
+  store/.style={draw=navy,fill=orange!15,align=center,minimum height=0.9cm,
+                font=\small,inner sep=4pt,cylinder,shape border rotate=90,
+                aspect=0.25},
+  ext/.style={draw=muted,fill=gray!12,rounded corners=2pt,align=center,
+              minimum height=0.9cm,font=\small,inner sep=4pt},
+  proc/.style={draw=navy,fill=navy!8,rectangle,rounded corners=2pt,align=center,
+               font=\scriptsize,minimum height=0.75cm,minimum width=2.6cm,inner sep=3pt},
+  dec/.style={draw=navy,fill=yellow!20,diamond,aspect=2.4,align=center,
+              font=\scriptsize,inner sep=1pt},
+  term/.style={draw=navy,fill=green!15,rounded rectangle,align=center,
+               font=\scriptsize,minimum height=0.7cm,inner sep=3pt},
+  errn/.style={draw=red!60!black,fill=red!10,rounded rectangle,align=center,
+               font=\scriptsize,minimum height=0.7cm,inner sep=3pt},
+  arr/.style={-{Stealth[length=2.2mm]},thick,color=navy},
+  lbl/.style={font=\tiny,inner sep=1pt},
+  class/.style={rectangle split,rectangle split parts=3,draw=navy,fill=white,
+                font=\scriptsize,align=left,minimum width=3.3cm,inner sep=3pt},
+  ent/.style={rectangle split,rectangle split parts=2,draw=navy,fill=white,
+              font=\scriptsize,align=left,minimum width=3.2cm,inner sep=3pt},
+  uc/.style={draw=navy,fill=navy!8,ellipse,align=center,font=\scriptsize,
+             minimum height=0.8cm,inner sep=2pt},
+  state/.style={draw=navy,fill=navy!8,rounded rectangle,align=center,
+                font=\scriptsize,minimum height=0.75cm,minimum width=2.1cm,inner sep=3pt},
+}
+\begin{document}
+
+% ===== TITLE PAGE =====
+\begin{titlepage}
+    \centering
+    \vspace*{0.5cm}
+
+    {\small\bfseries\color{navy} UCS503 - Software Engineering}\\[1.5cm]
+
+    {\Huge\bfseries\color{navy} Willow}\\[0.5cm]
+    {\large\bfseries An Image-Based Harmful-Ingredient Detection System\\for the Indian Market}\\[2cm]
+
+    \begin{minipage}{0.85\textwidth}
+        \centering
+        \textbf{Prepared by:}\\[0.2cm]
+        \texttt{[1024160001]} Aditya Gupta \\
+        \texttt{[1024160019]} Akanskha Thakur\\[0.6cm]
+
+        \textbf{Group:} \texttt{[3p11]} \,|\, BE Third Year, Computer Engineering\\[0.6cm]
+
+        \textbf{Advisor:} Dr. Raghav B. Venkataramaiyer\\[0.6cm]
+
+        \textbf{Submitted to:} Jalani Asif
+    \end{minipage}
+
+    \vfill
+
+    {\large\bfseries End-Semester Evaluation}\\[0.2cm]
+    {\bfseries Department of Computer Science and Engineering}\\[0.15cm]
+    Thapar Institute of Engineering and Technology, Patiala
+
+    \vspace*{0.5cm}
+\end{titlepage}
+
+\newpage
+\thispagestyle{plain}
+\tableofcontents
+\listoffigures
+\newpage
+
+% ===== CHAPTER 1 =====
+\chapter{Introduction}
+
+\section{Background and Context}
+
+Packaged and locally sold food products in the Indian market frequently
+carry ingredient information that is incomplete, inconsistent, or entirely
+absent from a consumer's point of view. Rising health consciousness among
+Indian consumers has increased demand for tools that explain what a
+product actually contains, yet the tools available today are not built
+for this market. Global ingredient-scanning applications such as Yuka
+\cite{yuka} rely on barcode-to-database lookups and score ingredients
+against EU/US additive standards, leaving unbranded, regional, and
+small-vendor Indian products -- a large share of the market -- effectively
+unscanned.
+
+This gap is not hypothetical. In April 2024, Gujarat's Food and Drug
+Control Administration confiscated over 60,000 kg of adulterated spices,
+including chilli powder, turmeric, and coriander powder, in a single
+enforcement drive \cite{gujaratspiceseizure}. That same month, Hong Kong
+and Singapore both suspended sales of spice-mix products from two major
+Indian brands, MDH and Everest, after detecting the carcinogenic
+pesticide ethylene oxide beyond permissible limits \cite{mdheverestban}.
+Food safety and ingredient transparency are therefore live, documented
+concerns in the Indian market, not a theoretical justification for this
+project.
+
+\subsection{Problem Statement}
+
+Existing ingredient-scanning solutions available to Indian consumers are
+inadequate for three concrete reasons:
+
+\begin{enumerate}
+  \item \textbf{Barcode dependency excludes local products.} Applications
+    that rely on barcode-to-database lookups fail systematically for
+    unbranded and regional Indian products, which are rarely
+    barcode-indexed in the first place.
+  \item \textbf{Many local products carry no printed ingredient list at
+    all.} Local sweets, bakery items, and loose-packaged snacks are
+    common in the Indian market and frequently have no ingredient panel
+    to read.
+  \item \textbf{Scoring standards are not localized.} Existing tools
+    apply EU/US additive standards rather than FSSAI guidelines
+    \cite{fssaicompendium}, and do not account for allergens or
+    ingredients specific to Indian diets.
+\end{enumerate}
+
+\section{Project Objectives}
+
+\begin{enumerate}
+  \item \textbf{Objective 1:} Extract a structured ingredient list from a
+    photograph of a packaged food product, without depending on a
+    barcode lookup, measurably tested against a set of real product
+    photographs.
+  \item \textbf{Objective 2:} Flag ingredients known to be harmful and
+    present their associated health effects in plain, non-technical
+    language, sourced from a curated ingredient database rather than
+    generated live.
+  \item \textbf{Objective 3:} Handle the common case of unbranded or
+    local products with no printed ingredient list by classifying the
+    product into a known category and presenting a clearly labelled,
+    generic risk estimate.
+  \item \textbf{Objective 4:} Suggest healthier alternative products
+    within the same category and a comparable price range.
+  \item \textbf{Objective 5:} Build the system so that new product
+    categories and data sources can be added through configuration
+    rather than a redesign of the extraction or classification
+    pipeline.
+\end{enumerate}
+
+These objectives were scoped deliberately to be measurable within a
+one-semester, two-to-three person team timeline, rather than attempting
+the full long-term vision (additional categories, crowdsourced data,
+regional-language support) within the MVP itself.
+
+\section{Report Overview}
+
+This report is the end-semester successor to the mid-semester report. It
+retains the problem statement and objectives, and extends the design
+chapter with the complete set of architecture diagrams and flowcharts
+for the system. Chapter~2 explains the design and implementation module
+by module with the aid of diagrams; Chapter~3 reports the testing
+methodology and results; Chapter~4 collects the eight UML diagrams, the
+Gantt chart, and the test cases required for the final submission; and
+Chapter~5 concludes the report.
+
+% ===== CHAPTER 2 =====
+\chapter{Methodology and Design}
+
+\section{System Architecture}
+
+\subsection{High-Level Design}
+
+The system follows a modular pipeline: \emph{Photo Upload} $\rightarrow$
+\emph{Extraction Service} $\rightarrow$ \emph{Classification Engine}
+$\rightarrow$ \emph{Alternatives Engine} $\rightarrow$ \emph{Results}. A
+separate Category Configuration store (categories, ingredients, aliases,
+harm rules, and alternatives data) feeds the Classification and
+Alternatives modules, so that category-specific behaviour is
+data-driven rather than hard-coded into the pipeline logic. This was a
+deliberate design decision: the Minimum Viable Product (MVP) is scoped to
+a single category (food), but the architecture is built so that
+additional categories can be added later through configuration and data
+alone. Figure~\ref{fig:arch} shows the resulting layout.
+
+The backend is implemented as a modular monolith -- clearly separated
+internal modules for extraction, classification, and alternatives --
+rather than deployed microservices, to avoid infrastructure overhead that
+a one-semester student team cannot absorb, while preserving a clean path
+to splitting into independent services later if required.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=0.7cm and 0.8cm]
+  \node[box] (app) {Flutter\\Mobile App};
+  \node[box,right=of app] (api) {Flask REST API\\\texttt{POST /extract}};
+  \node[box,right=of api] (ex) {Extraction\\Service};
+  \node[box,right=of ex] (cl) {Classification\\Engine};
+  \node[box,right=of cl] (alt) {Alternatives\\Engine};
+  \node[store,below=1.6cm of $(cl)!0.5!(alt)$] (cfg) {Category Configuration Store\\
+        {\scriptsize categories $\cdot$ ingredients $\cdot$ aliases $\cdot$ harm rules $\cdot$ alternatives}};
+  \node[ext,above=1.3cm of ex] (vis) {Vision providers\\{\scriptsize Gemini $\cdot$ Claude $\cdot$ Tesseract}};
+  \draw[arr] (app) -- (api);
+  \draw[arr] (api) -- (ex);
+  \draw[arr] (ex) -- (cl);
+  \draw[arr] (cl) -- (alt);
+  \draw[arr] (alt.south) |- ++(0,-0.4) -| ($(app.south)+(0,-0.0)$);
+  \draw[arr] (ex) -- (vis);
+  \draw[arr] (cfg.north west) -- ++(0,0.35) -| (cl.south);
+  \draw[arr] (cfg.north east) -- ++(0,0.35) -| (alt.south);
+\end{tikzpicture}}
+\caption{High-level system architecture of Willow. The results travel back
+to the Flutter app through the same REST API.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Technical Stack}
+
+\begin{itemize}
+  \item \textbf{Framework/Language:} Python (Flask, for the backend API
+    layer) and Flutter/Dart (for the mobile frontend).
+  \item \textbf{Database:} PostgreSQL for the category configuration store
+    (categories, ingredients, aliases, harm rules, alternatives).
+    \confirm{whether PostgreSQL is live in the final repo or a seed-data
+    file/SQLite is used}
+  \item \textbf{Tools:} Git for version control, VS Code for development,
+    Overleaf/\LaTeX{} for documentation, and draw.io for architecture,
+    use-case, ER, and activity diagrams.
+  \item \textbf{Libraries:} \texttt{google-genai} and \texttt{anthropic}
+    (vision-capable extraction APIs), \texttt{pytesseract} and
+    \texttt{Pillow} (local OCR fallback), \texttt{flask-cors} (API
+    layer), and \texttt{http}/\texttt{image\_picker} (Flutter HTTP
+    client and camera capture).
+\end{itemize}
+
+\section{Implementation Details}
+
+\subsection{Module 1: Ingredient Extraction Pipeline}
+
+The extraction layer is built behind a single abstract interface
+(\texttt{IngredientExtractor}), so that the underlying vision provider
+can be swapped without any change to downstream code. Three concrete
+implementations exist: a local, free Tesseract-based extractor (used for
+offline development and testing without API cost), a Gemini vision-based
+extractor, and a Claude vision-based extractor, allowing direct accuracy
+and latency comparison between providers on the same input.
+
+A deliberate architectural boundary was drawn early in this module: the
+vision API's only responsibility is reading text off the image. It does
+not judge, classify, or explain any ingredient. Large language models are
+prone to subtle inaccuracies on exactly the kind of specific, falsifiable
+health claims this application makes, and an incorrect claim shown to a
+real user is a liability concern, not merely a UX one. Classification
+against a curated, sourced database is therefore a separate module, so
+that every harmful-ingredient flag shown to the user can be traced back
+to a specific, checkable source rather than to a live model inference.
+Figure~\ref{fig:extractflow} traces the flow through this module.
+
+A parsing layer sits between raw model output and the rest of the
+system: it splits comma/semicolon-separated ingredient text while
+correctly preserving nested parenthetical groups (for example,
+\texttt{"Raising Agents (INS 500(ii))"} is treated as a single
+ingredient, not split at the inner parenthesis), strips common label
+prefixes such as \texttt{"INGREDIENTS:"}, and normalises whitespace.
+
+\begin{figure}[H]
+\centering
+\resizebox{!}{9.6cm}{%
+\begin{tikzpicture}
+  \node[term] (s) at (0,0) {Photo captured};
+  \node[proc] (up) at (0,-1.3) {Upload to \texttt{POST /extract}};
+  \node[dec] (v) at (0,-2.9) {Valid file type and\\image field present?};
+  \node[proc] (sel) at (0,-4.7) {Select provider\\(Gemini / Claude / Tesseract)};
+  \node[proc] (rd) at (0,-6.0) {Read text off the image};
+  \node[dec] (ok) at (0,-7.5) {Extraction\\succeeded?};
+  \node[proc,minimum width=4.2cm] (pr) at (0,-9.2) {Parse: strip label prefix, split on , and ;,\\keep nested brackets, normalise whitespace};
+  \node[proc,minimum width=4.2cm] (js) at (0,-10.7) {Build JSON: ingredients, raw text,\\confidence, provider};
+  \node[term] (e) at (0,-11.9) {Return 200 response};
+  \node[errn] (err) at (6.2,-5.2) {Return 400 with a\\specific readable message};
+  \draw[arr] (s)--(up); \draw[arr] (up)--(v);
+  \draw[arr] (v)--node[lbl,right]{yes}(sel);
+  \draw[arr] (sel)--(rd); \draw[arr] (rd)--(ok);
+  \draw[arr] (ok)--node[lbl,right]{yes}(pr);
+  \draw[arr] (pr)--(js); \draw[arr] (js)--(e);
+  \draw[arr] (v.east)-|node[lbl,pos=0.2,above]{no}(err.north);
+  \draw[arr] (ok.east)-|node[lbl,pos=0.2,above]{no}(err.south);
+\end{tikzpicture}}
+\caption{Flowchart of the ingredient extraction pipeline and its error paths.}
+\label{fig:extractflow}
+\end{figure}
+
+\subsection{Module 2: Flutter Frontend Integration}
+
+A minimal REST API was built around the extraction module using Flask. A
+single endpoint, \texttt{POST /extract}, accepts a multipart image upload
+and an optional provider selector, and returns a JSON response containing
+the parsed ingredient list, the raw extracted text, a confidence score,
+and the provider used. Error conditions (unsupported file type, missing
+image field, or a provider-level extraction failure) return a 400
+response with a specific, human-readable error message rather than a
+generic failure.
+
+On the Flutter side, the \texttt{image\_picker} package captures a
+photograph directly from the device camera, and the \texttt{http}
+package's \texttt{MultipartRequest} uploads it to the backend. The correct
+backend base URL differs by run target (\texttt{10.0.2.2} for the Android
+emulator, \texttt{127.0.0.1} for the iOS simulator, and the development
+machine's LAN IP address for a physical device on the same network).
+Figure~\ref{fig:seq} shows the request--response interaction.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}
+  \foreach \x/\n in {0/User,3.2/{Flutter App},6.4/{Flask API},9.6/{Extractor},12.8/Parser}{
+    \node[box,minimum width=2.4cm] (p\x) at (\x,0) {\n};
+    \draw[dashed,muted] (\x,-0.5) -- (\x,-8.2);
+  }
+  \newcommand{\msg}[4]{\draw[arr] (#1,#3) -- (#2,#3) node[midway,above,font=\scriptsize]{#4};}
+  \msg{0}{3.2}{-1.2}{capture photo}
+  \msg{3.2}{6.4}{-2.2}{POST /extract (image, provider)}
+  \msg{6.4}{9.6}{-3.2}{extract(image)}
+  \draw[arr] (9.6,-4.0) -- ++(0.8,0) -- ++(0,-0.5) -- ++(-0.8,0);
+  \node[font=\scriptsize,anchor=west] at (10.5,-4.25) {read text via provider};
+  \msg{9.6}{6.4}{-5.2}{raw text + confidence}
+  \msg{6.4}{12.8}{-6.0}{parse(raw text)}
+  \msg{12.8}{6.4}{-6.8}{ingredient list}
+  \msg{6.4}{3.2}{-7.5}{200 JSON response}
+  \msg{3.2}{0}{-8.0}{display ingredients}
+\end{tikzpicture}}
+\caption{Sequence of the extraction request from camera capture to display.}
+\label{fig:seq}
+\end{figure}
+
+\subsection{Module 3: Classification Engine and Category Configuration}
+
+The Classification Engine turns the extracted ingredient list into a
+traceable health signal. Each ingredient is normalised and matched,
+through an alias table (for example, INS codes and common synonyms),
+against the curated ingredient database. If a harm rule exists for the
+ingredient in the current product category, the ingredient is flagged
+together with a plain-language health effect and the source the rule was
+drawn from (Open Food Facts \cite{openfoodfacts}, cross-referenced with
+the FSSAI Compendium \cite{fssaicompendium}). No health claim is
+generated live by a language model. \confirm{describe the actual matching
+method in the repo, e.g. exact, alias or fuzzy, and the severity levels
+used}
+
+Figure~\ref{fig:classflow} shows the decision flow, including the
+fallback for unbranded products that have no printed ingredient list.
+For such products the category is identified from the photograph, and a
+clearly labelled, generic risk estimate is shown instead of
+ingredient-level flags.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[term] (s) at (0,0) {Photo received};
+  \node[dec] (d1) at (0,-1.7) {Printed ingredient\\list found?};
+  \node[proc] (m) at (-3.6,-3.6) {Normalise each ingredient;\\match via alias table};
+  \node[dec] (d2) at (-3.6,-5.5) {Harm rule in\\category database?};
+  \node[proc] (fl) at (-6.0,-7.6) {Flag ingredient:\\plain-language effect\\+ cited source};
+  \node[proc] (nf) at (-1.2,-7.6) {Mark as no\\known concern};
+  \node[proc] (cat) at (3.6,-3.6) {Classify product into\\a known category};
+  \node[proc] (gen) at (3.6,-5.5) {Show generic risk estimate\\with clear disclaimer label};
+  \node[proc,minimum width=3.6cm] (alt) at (0,-9.6) {Alternatives engine: same category,\\comparable price range};
+  \node[term] (res) at (0,-11.0) {Results screen};
+  \draw[arr] (s)--(d1);
+  \draw[arr] (d1.west)-|node[lbl,pos=0.2,above]{yes}(m.north);
+  \draw[arr] (d1.east)-|node[lbl,pos=0.2,above]{no}(cat.north);
+  \draw[arr] (m)--(d2);
+  \draw[arr] (d2.south)--++(0,-0.3)-|node[lbl,pos=0.25,above]{yes}(fl.north);
+  \draw[arr] (d2.south)--++(0,-0.3)-|node[lbl,pos=0.25,above]{no}(nf.north);
+  \draw[arr] (cat)--(gen);
+  \draw[arr] (fl.south)|-(alt.west);
+  \draw[arr] (nf.south)--++(0,-0.5)-|(alt.north west);
+  \draw[arr] (gen.south)|-(alt.east);
+  \draw[arr] (alt)--(res);
+\end{tikzpicture}}
+\caption{Classification flow, including the category-based fallback for
+unbranded products with no printed ingredient list.}
+\label{fig:classflow}
+\end{figure}
+
+The category configuration store is what makes the pipeline data-driven.
+Adding a category, ingredient, alias, harm rule, or alternative is a data
+change rather than a code change, which is how Objective~5 is met.
+Figure~\ref{fig:er} shows the schema. \confirm{check table and column
+names against the schema/seed files in the repo}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[ent] (cat) at (0,0) {\textbf{Category}\nodepart{second}\underline{id}\\name};
+  \node[ent] (ing) at (7,0) {\textbf{Ingredient}\nodepart{second}\underline{id}\\canonical\_name\\ins\_code};
+  \node[ent] (al) at (14,0) {\textbf{Alias}\nodepart{second}\underline{id}\\ingredient\_id (FK)\\alias\_text};
+  \node[ent] (alt) at (0,-4.6) {\textbf{Alternative}\nodepart{second}\underline{id}\\category\_id (FK)\\product\_name\\price\_band\\source\_ref};
+  \node[ent] (hr) at (7,-4.6) {\textbf{HarmRule}\nodepart{second}\underline{id}\\ingredient\_id (FK)\\category\_id (FK)\\severity\\plain\_effect\\source\_ref};
+  \draw[thick,navy] (cat.south)--(alt.north) node[pos=0.15,right,lbl]{1} node[pos=0.85,right,lbl]{N};
+  \draw[thick,navy] (ing.south)--(hr.north) node[pos=0.15,right,lbl]{1} node[pos=0.85,right,lbl]{N};
+  \draw[thick,navy] (cat.south east)--(hr.north west) node[pos=0.1,above,lbl]{1} node[pos=0.9,above,lbl]{N};
+  \draw[thick,navy] (ing.east)--(al.west) node[pos=0.1,above,lbl]{1} node[pos=0.9,above,lbl]{N};
+\end{tikzpicture}}
+\caption{Entity--relationship diagram of the category configuration store.}
+\label{fig:er}
+\end{figure}
+
+\subsection{Module 4: Alternatives Engine and Results Screen}
+
+The Alternatives Engine reads the identified category and the price band
+of the scanned product and returns healthier products from the same
+category in a comparable price range, drawn from the same configuration
+store. The Flutter results screen presents the extracted ingredient list,
+the flagged ingredients with their plain-language effects and sources,
+the generic estimate (when the fallback applies), and the suggested
+alternatives. \confirm{describe the final results screen and any extra
+screens as built in the app}
+
+% ===== CHAPTER 3 =====
+\chapter{Results and Evaluation}
+
+\section{Testing Methodology}
+
+\begin{itemize}
+  \item \textbf{Unit Testing:} The ingredient-list parser is covered by a
+    dedicated unit test suite exercising comma/semicolon splitting,
+    nested parenthetical groups, label-prefix stripping, whitespace
+    normalisation, and empty-input handling. \confirm{add unit tests
+    written for classification/alternatives, if any}
+  \item \textbf{Integration Testing:} The full extraction pipeline
+    (photo $\rightarrow$ extraction $\rightarrow$ parsing) was verified
+    end-to-end against a synthetic product label, and the Flask API
+    layer was verified using real HTTP requests, including successful
+    extractions and the documented error paths.
+  \item \textbf{Performance Testing:} A comparison harness runs every
+    configured extraction provider (Tesseract, Gemini, Claude) against a
+    shared set of product photographs and reports per-provider latency
+    and, where a manually transcribed ground truth is supplied,
+    precision and recall of the extracted ingredient list.
+  \item \textbf{User Testing:} A pilot with 10--15 testers, comparing
+    system output against manual expert review of the same product
+    photographs. \confirm{state whether the pilot was run, and with how
+    many testers}
+\end{itemize}
+
+\section{Performance Metrics}
+
+Table~\ref{tab:performance} carries forward the verified smoke-test
+results from the mid-semester milestone and adds the end-semester
+measurements.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|}
+  \hline
+  \textbf{Metric} & \textbf{Result} \\
+  \hline
+  Parser unit tests passing & $10/10$ \\
+  \hline
+  Ingredients correctly parsed (synthetic label test) & $8/8$ \\
+  \hline
+  Precision (synthetic label, deliberate-mismatch check) & $1.00$ \\
+  \hline
+  Recall (synthetic label, deliberate-mismatch check) & $0.89$ \\
+  \hline
+  API error-handling paths verified & $2/2$ \\
+  \hline
+  Real-world extraction accuracy (photo test set) & \confirm{value} \\
+  \hline
+  Flagging precision (against expert review) & \confirm{value} \\
+  \hline
+  Time-to-result (photo to results screen) & \confirm{value} \\
+  \hline
+\end{tabular}
+\caption{Extraction pipeline and end-to-end results.}
+\label{tab:performance}
+\end{table}
+
+\section{Objectives Status}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|p{7.6cm}|l|}
+  \hline
+  \textbf{Objective} & \textbf{Summary} & \textbf{Status} \\
+  \hline
+  1 & Image-based ingredient extraction & Met (mid-sem) \\
+  \hline
+  2 & Harmful-ingredient flagging from curated DB & \confirm{status} \\
+  \hline
+  3 & Unbranded-product category fallback & \confirm{status} \\
+  \hline
+  4 & Healthier alternatives, same category & \confirm{status} \\
+  \hline
+  5 & Configuration-driven extensibility & \confirm{status} \\
+  \hline
+\end{tabular}
+\caption{Status of the project objectives at end-semester.}
+\end{table}
+
+\section{Analysis}
+
+Two design challenges were resolved earlier in the project. First, the
+question of whether the vision API should also judge which ingredients
+are harmful was settled in favour of strict separation (Section~2.2.1),
+since a live model judgment cannot be traced to a checkable source for a
+health claim. Second, connecting the Flutter frontend to a locally
+running backend surfaced platform-specific base URLs, which were
+resolved by documenting the correct host address for each run target.
+
+\confirm{add challenges met while building classification, fallback and
+alternatives, and the final real-world accuracy discussion (clear,
+blurry, curved packaging, low light)}
+
+% ===== CHAPTER 4: UML, GANTT, TEST CASES =====
+\chapter{UML Diagrams, Gantt Chart and Test Cases}
+
+This chapter collects the eight UML diagrams, the project Gantt chart,
+and the test cases, as required for the final submission. The standalone
+versions are kept under \texttt{docs/} in the repository.
+\confirm{replace any diagram below with the final draw.io export from
+docs/ if it differs}
+
+\section{UML Diagrams}
+
+\subsection{Use Case Diagram}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[draw=navy,fit={(3,-5.6) (9.6,0.9)},inner sep=2pt,label={[font=\scriptsize,navy]above:Willow System}] (sys) {};
+  \node[uc] (u1) at (6.3,0) {Capture photo};
+  \node[uc] (u2) at (6.3,-1.1) {Extract ingredient list};
+  \node[uc] (u3) at (6.3,-2.2) {View flagged ingredients};
+  \node[uc] (u4) at (6.3,-3.3) {View generic estimate\\(unbranded product)};
+  \node[uc] (u5) at (6.3,-4.5) {View healthier alternatives};
+  \node[uc] (u6) at (11.6,-1.1) {Select provider};
+  \node[uc] (u7) at (11.6,-3.3) {Update category data\\via configuration};
+  \node[font=\scriptsize,align=center] (a1) at (0,-2.2) {\textbf{User}};
+  \node[font=\scriptsize,align=center] (a2) at (14.6,-2.2) {Developer /\\Data Curator};
+  \foreach \u in {u1,u2,u3,u4,u5} \draw[navy] (a1.east) -- (\u.west);
+  \draw[navy] (a2.west) -- (u7.east);
+  \draw[navy] (a2.west) -- (u6.east);
+  \draw[arr,dashed] (u2) -- node[lbl,above,pos=0.7]{$\ll$include$\gg$} (u6);
+\end{tikzpicture}}
+\caption{Use case diagram.}
+\end{figure}
+
+\subsection{Class Diagram}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[class] (ie) at (4.2,0) {\textbf{\textit{IngredientExtractor}} \textit{(abstract)}
+    \nodepart{second}provider\_name
+    \nodepart{third}+extract(image): ExtractionResult};
+  \node[class] (te) at (0,-3.2) {\textbf{TesseractExtractor}\nodepart{second}--
+    \nodepart{third}+extract(image)};
+  \node[class] (ge) at (4.2,-3.2) {\textbf{GeminiExtractor}\nodepart{second}api\_key
+    \nodepart{third}+extract(image)};
+  \node[class] (ce) at (8.4,-3.2) {\textbf{ClaudeExtractor}\nodepart{second}api\_key
+    \nodepart{third}+extract(image)};
+  \node[class] (ip) at (10,0.2) {\textbf{IngredientParser}\nodepart{second}--
+    \nodepart{third}+parse(raw\_text): List};
+  \node[class] (er) at (-2.2,0) {\textbf{ExtractionResult}\nodepart{second}ingredients\\raw\_text\\confidence\\provider
+    \nodepart{third}--};
+  \node[class] (cl) at (0.5,-6.8) {\textbf{ClassificationEngine}\nodepart{second}category
+    \nodepart{third}+classify(ingredients)\\+classify\_category(image)};
+  \node[class] (ae) at (6.5,-6.8) {\textbf{AlternativesEngine}\nodepart{second}category
+    \nodepart{third}+suggest(category, price\_band)};
+  \node[class] (cc) at (12.5,-6.8) {\textbf{CategoryConfig}\nodepart{second}categories\\ingredients\\aliases\\harm\_rules\\alternatives
+    \nodepart{third}+load()};
+  \foreach \c in {te,ge,ce} \draw[-{Triangle[open,length=3mm]},navy,thick] (\c.north) -- (ie.south);
+  \draw[arr] (ie.west) -- (er.east);
+  \draw[arr,dashed] (cl) -- (cc);
+  \draw[arr,dashed] (ae) -- (cc);
+\end{tikzpicture}}
+\caption{Class diagram of the backend modules. \confirm{check class and
+method names against the code}}
+\end{figure}
+
+\subsection{Sequence Diagram}
+
+The request--response sequence of the extraction flow is given in
+Figure~\ref{fig:seq} (Section~2.2.2).
+
+\subsection{Activity Diagram}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[term] (s) at (0,0) {Start};
+  \node[proc] (a1) at (3,0) {Open app,\\take photo};
+  \node[proc] (a2) at (6.4,0) {Upload image};
+  \node[proc] (a3) at (9.8,0) {Extract text\\(vision provider)};
+  \node[dec] (d) at (9.8,-2.0) {Ingredient\\list present?};
+  \node[proc] (b1) at (5.6,-3.8) {Parse and match\\ingredients; flag};
+  \node[proc] (b2) at (11.6,-3.8) {Identify category;\\generic estimate};
+  \node[proc] (c) at (8.6,-5.6) {Fetch alternatives};
+  \node[proc] (e) at (4.6,-5.6) {Show results};
+  \node[term] (f) at (1.2,-5.6) {End};
+  \draw[arr] (s)--(a1); \draw[arr] (a1)--(a2); \draw[arr] (a2)--(a3); \draw[arr] (a3)--(d);
+  \draw[arr] (d.west)-|node[lbl,pos=0.2,above]{yes}(b1.north);
+  \draw[arr] (d.east)-|node[lbl,pos=0.2,above]{no}(b2.north);
+  \draw[arr] (b1.south)|-(c.west);
+  \draw[arr] (b2.south)|-(c.east);
+  \draw[arr] (c)--(e); \draw[arr] (e)--(f);
+\end{tikzpicture}}
+\caption{Activity diagram of a complete product scan.}
+\end{figure}
+
+\subsection{State Diagram}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[circle,fill=navy,inner sep=2.5pt] (i) at (-1.2,0) {};
+  \node[state] (idle) at (1,0) {Idle};
+  \node[state] (cap) at (4,0) {Image\\captured};
+  \node[state] (upl) at (7,0) {Uploading};
+  \node[state] (ext) at (10,0) {Extracting};
+  \node[state] (cls) at (10,-2.6) {Classifying};
+  \node[state] (rdy) at (7,-2.6) {Results\\ready};
+  \node[state,fill=red!10,draw=red!60!black] (err) at (8.5,-1.4) {Error\\(400 / failure)};
+  \draw[arr] (i)--(idle); \draw[arr] (idle)--(cap); \draw[arr] (cap)--(upl);
+  \draw[arr] (upl)--(ext); \draw[arr] (ext)--(cls); \draw[arr] (cls)--(rdy);
+  \draw[arr] (upl.south)--(err.north west);
+  \draw[arr] (ext.south)--(err.north east);
+  \draw[arr] (err.west)-|node[lbl,pos=0.2,above]{retry}([xshift=2mm]idle.south);
+  \draw[arr] (rdy.south)--++(0,-0.6)-|node[lbl,pos=0.2,below]{new scan}([xshift=-2mm]idle.south);
+\end{tikzpicture}}
+\caption{State diagram of a scan session.}
+\end{figure}
+
+\subsection{Component Diagram}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.97\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[draw=navy,dashed,minimum width=3.6cm,minimum height=3.6cm,
+        label={[font=\scriptsize]above:Mobile client}] (m) at (0,0) {};
+  \node[box] (ui) at (0,0.7) {Flutter UI\\screens};
+  \node[box] (ip) at (0,-0.8) {image\_picker\\+ http};
+  \node[draw=navy,dashed,minimum width=9.2cm,minimum height=3.6cm,
+        label={[font=\scriptsize]above:Flask backend (modular monolith)}] (b) at (7.2,0) {};
+  \node[box] (api) at (4.8,0) {REST API\\layer};
+  \node[box] (ex) at (7.2,0.9) {Extraction\\+ Parser};
+  \node[box] (cl) at (7.2,-0.9) {Classification\\Engine};
+  \node[box] (al) at (9.6,-0.9) {Alternatives\\Engine};
+  \node[store] (db) at (12.8,-0.9) {Category\\config DB};
+  \node[ext] (vp) at (12.8,1.1) {Gemini / Claude\\APIs};
+  \node[ext] (tess) at (9.6,0.9) {Tesseract\\(local)};
+  \draw[arr] (ip)--(api); \draw[arr] (api)--(ex); \draw[arr] (api)--(cl); \draw[arr] (api)--(al);
+  \draw[arr] (cl)--(db); \draw[arr] (al)--(db); \draw[arr] (ex)--(tess);
+  \draw[arr] (ex.north) -- ++(0,0.5) -| (vp.north);
+  \draw[arr] (ui)--(ip);
+\end{tikzpicture}}
+\caption{Component diagram.}
+\end{figure}
+
+\subsection{Deployment Diagram}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[draw=navy,minimum width=3.4cm,minimum height=2.4cm,label={[font=\scriptsize]above:$\ll$device$\gg$ Phone / Emulator}] (d) at (0,0) {};
+  \node[box] at (0,0) {Flutter app};
+  \node[draw=navy,minimum width=4.2cm,minimum height=2.4cm,label={[font=\scriptsize]above:$\ll$server$\gg$ Backend host}] (s) at (6.2,0) {};
+  \node[box] at (6.2,0.4) {Flask API\\+ pipeline};
+  \node[ext] at (6.2,-0.8) {\scriptsize Tesseract};
+  \node[draw=navy,minimum width=3cm,minimum height=2.4cm,label={[font=\scriptsize]above:$\ll$database$\gg$}] (p) at (11.6,0) {};
+  \node[store] at (11.6,0) {PostgreSQL\\config store};
+  \node[draw=muted,minimum width=3cm,minimum height=1.6cm,label={[font=\scriptsize]below:$\ll$cloud$\gg$}] (c) at (6.2,-3.6) {};
+  \node[ext] at (6.2,-3.6) {Gemini / Claude\\vision APIs};
+  \draw[arr] (d) -- node[lbl,above]{HTTP, multipart} (s);
+  \draw[arr] (s) -- node[lbl,above]{SQL} (p);
+  \draw[arr] (s.south) -- node[lbl,right]{HTTPS} (c.north);
+\end{tikzpicture}}
+\caption{Deployment diagram. \confirm{replace with the actual hosting
+used for the live demo (e.g. cloud host, LAN laptop)}}
+\end{figure}
+
+\subsection{Entity--Relationship Diagram}
+
+The ER diagram of the category configuration store is given in
+Figure~\ref{fig:er} (Section~2.2.3).
+
+\section{Gantt Chart}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=0.62cm,y=-0.62cm]
+  \foreach \w in {1,...,15}{
+    \node[font=\tiny] at (\w-0.5,-0.6) {W\w};
+    \draw[gray!30] (\w-1,0) -- (\w-1,9.5);
+  }
+  \draw[gray!30] (15,0) -- (15,9.5);
+  \def\bar#1#2#3#4{\node[anchor=east,font=\scriptsize] at (-0.2,#1+0.5) {#4};
+    \fill[navy!70,rounded corners=1pt] (#2-1,#1+0.15) rectangle (#3,#1+0.85);}
+  \bar{0}{1}{2}{Requirements scoping}
+  \bar{1}{2}{4}{Architecture and design}
+  \bar{2}{4}{7}{Extraction pipeline}
+  \bar{3}{7}{8}{Flask API + Flutter link}
+  \bar{4}{8}{8}{Mid-sem evaluation}
+  \bar{5}{9}{12}{Classification + config DB}
+  \bar{6}{11}{13}{Fallback + alternatives}
+  \bar{7}{13}{14}{Results screen + testing}
+  \bar{8}{14}{15}{Pilot test + final report}
+\end{tikzpicture}}
+\caption{Project Gantt chart by week. \confirm{match the bars to the
+Gantt chart PDF in docs/}}
+\end{figure}
+
+\section{Test Cases}
+
+\begin{longtable}{|p{1.1cm}|p{2.5cm}|p{5.2cm}|p{3.8cm}|p{1.3cm}|}
+\hline
+\textbf{ID} & \textbf{Module} & \textbf{Test case} & \textbf{Expected result} & \textbf{Status} \\
+\hline
+\endhead
+TC-01 & Parser & Comma- and semicolon-separated list & Split into separate items & Pass \\ \hline
+TC-02 & Parser & Nested group \texttt{Raising Agents (INS 500(ii))} & Kept as one ingredient & Pass \\ \hline
+TC-03 & Parser & Prefix \texttt{INGREDIENTS:} present & Prefix stripped & Pass \\ \hline
+TC-04 & Parser & Extra whitespace and line breaks & Whitespace normalised & Pass \\ \hline
+TC-05 & Parser & Empty input & Empty list, no crash & Pass \\ \hline
+TC-06 & Pipeline & Synthetic Indian label with INS codes & 8 of 8 ingredients parsed & Pass \\ \hline
+TC-07 & API & \texttt{POST /extract} with valid image & 200 JSON with ingredients, raw text, confidence, provider & Pass \\ \hline
+TC-08 & API & Request without image field & 400 with readable message & Pass \\ \hline
+TC-09 & API & Unsupported file type & 400 with readable message & Pass \\ \hline
+TC-10 & Classification & Ingredient with a harm rule in the DB & Flagged with effect and source & \confirm{status} \\ \hline
+TC-11 & Classification & Alias or INS code of a known ingredient & Matched to canonical ingredient & \confirm{status} \\ \hline
+TC-12 & Fallback & Photo with no printed ingredient list & Category identified, labelled generic estimate & \confirm{status} \\ \hline
+TC-13 & Alternatives & Product in a known category & Same-category alternatives, comparable price & \confirm{status} \\ \hline
+TC-14 & Frontend & Capture and upload from the app & Results screen displayed & \confirm{status} \\ \hline
+\caption{Test cases.}
+\end{longtable}
+
+% ===== CHAPTER 5: CONCLUSION =====
+\chapter{Conclusion}
+
+\section{Summary of Work}
+
+Over the semester the project completed requirements scoping, system
+architecture design, and a tested ingredient extraction pipeline with
+interchangeable vision-API providers and a local free-tier fallback,
+connected end-to-end to the Flutter frontend through a REST API. It
+then added the classification engine, the category configuration store,
+the unbranded-product fallback, and the alternatives engine.
+\confirm{confirm which of these are implemented in the final build}
+
+\section{Key Findings}
+
+\begin{itemize}
+  \item \textbf{Finding 1:} An image-first extraction approach, rather
+    than a barcode-lookup approach, is architecturally necessary to
+    cover unbranded and local Indian products, which existing tools do
+    not reach.
+  \item \textbf{Finding 2:} Separating ingredient extraction (a reading
+    task, delegated to a vision API) from harmful-ingredient
+    classification (a judgment task, delegated to a curated, sourced
+    database) removes a specific and serious hallucination risk that a
+    single-model approach would carry on health-related claims.
+  \item \textbf{Finding 3:} Platform-specific base URLs are a recurring
+    but often undocumented source of friction when connecting a Flutter
+    client to a locally hosted development server.
+  \item \textbf{Finding 4:} Keeping category behaviour in data rather
+    than code lets new categories and data sources be added without
+    redesigning the pipeline.
+\end{itemize}
+
+\section{Future Work and Recommendations}
+
+\begin{enumerate}
+  \item A second product category (cosmetics and personal care), using
+    the existing configuration store.
+  \item Regional-language OCR support.
+  \item Integration with the FSSAI FoSCoS licence lookup as an additional
+    trust signal for unbranded products.
+  \item Crowdsourced data contributions, with review before curated
+    entries are updated.
+  \item A larger, more varied real-world photo set to tighten extraction
+    accuracy under blur, curved packaging, and low light.
+\end{enumerate}
+
+\section{Final Remarks}
+
+Willow validates an image-based, provider-agnostic approach to
+ingredient transparency for the Indian market, with every health claim
+traceable to a curated, checkable source. The remaining work is mostly
+about data breadth and real-world robustness rather than new
+architecture.
+
+% ===== BIBLIOGRAPHY =====
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{Bibliography}
+
+\bibitem{yuka}
+Yuka. \textit{Yuka}. \url{https://yuka.io}. Accessed 16 September 2026.
+
+\bibitem{fssaicompendium}
+Food Safety and Standards Authority of India. \textit{Compendium on Food
+Safety and Standards (Food Products Standards and Food Additives)
+Regulation}. 2011. \url{https://fssai.gov.in/cms/Compendium-FSS-FPS-FA.php}.
+Accessed 16 September 2026.
+
+\bibitem{openfoodfacts}
+Open Food Facts. \textit{Open Food Facts --- Data, API and SDKs}.
+\url{https://world.openfoodfacts.org/data}. Accessed 16 September 2026.
+
+\bibitem{gujaratspiceseizure}
+Daijiworld. \textit{Gujarat: Food Safety Raid Uncovers 1,500 kg of
+Adulterated Paneer in Ahmedabad}. 2025.
+\url{https://www.daijiworld.com/index.php/news/newsDisplay?newsID=1268855}.
+Article reports the April 2024 Gujarat FDCA seizure of over 60,000 kg of
+adulterated spices. Accessed 16 September 2026.
+
+\bibitem{mdheverestban}
+Deccan Herald. \textit{After Singapore, Hong Kong Bans Everest Fish Curry
+Masala, MDH Spices}. 2024.
+\url{https://www.deccanherald.com/business/companies/after-singapore-hong-kong-bans-everest-fish-curry-masala-mdh-spices-2988741}.
+Accessed 16 September 2026.
+
+\end{thebibliography}
+
+\end{document}
