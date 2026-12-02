@@ -70,6 +70,7 @@ class HealthyAlternative(BaseModel):
     avoided_ingredients: List[str] = Field(default_factory=list, description="Harmful ingredients from the original product avoided by this swap")
     key_benefits: List[str] = Field(default_factory=list, description="Nutritional highlights (e.g. ['High fiber', 'Zero trans fat', 'Naturally sweetened'])")
     swap_type: str = Field(default="Packaged Brand", description="'Packaged Brand', 'Whole Food Alternative', or 'Clean Label'")
+    price_band: str = Field(default="Mid", description="Price comparison band: 'Budget', 'Mid', or 'Premium'")
 
 
 class AlternativesResponse(BaseModel):
@@ -533,6 +534,7 @@ def _generate_fallback_alternatives(
                 "avoided_ingredients": flagged_ingredients or ["Trans fats", "Palm oil", "Synthetic food colors"],
                 "key_benefits": ["Lower processed ingredients", "FSSAI aligned"],
                 "swap_type": "Packaged Brand" if "₹" in r["price"] else "Whole Food Alternative",
+                "price_band": "Budget" if any(k in r["price"].lower() for k in ("budget", "20", "30", "40", "50", "60")) else "Mid",
             })
     except Exception as e:
         logger.warning(f"Error querying local database for fallback alternatives: {e}")
@@ -551,6 +553,7 @@ def _generate_fallback_alternatives(
                 "avoided_ingredients": flagged_ingredients or ["Palm Oil", "Artificial Colors"],
                 "key_benefits": ["Rich in magnesium and antioxidants", "Zero trans fat", "Low glycemic index"],
                 "swap_type": "Whole Food Alternative",
+                "price_band": "Budget",
             },
             {
                 "name": "100% Whole Grain Ragi / Millet Cookies",
@@ -561,6 +564,7 @@ def _generate_fallback_alternatives(
                 "avoided_ingredients": flagged_ingredients or ["Refined Wheat Flour", "Excess Sugar"],
                 "key_benefits": ["High dietary fiber", "Calcium rich", "No artificial sweeteners"],
                 "swap_type": "Packaged Brand",
+                "price_band": "Budget",
             }
         ]
 
@@ -705,3 +709,75 @@ def generate_healthy_alternatives(
         flagged_ingredients=flagged_ingredients,
         fallback_reason=f"Gemini alternatives service temporarily unavailable: {type(last_error).__name__}",
     )
+
+
+class InferredCategoryResult(BaseModel):
+    product_name: str = Field(description="Best-guess product name from the image or text")
+    category: str = Field(description="One of the Willow food categories")
+
+
+def infer_unbranded_category_with_gemini(
+    image_path: Optional[str] = None,
+    product_name: str = "",
+    raw_text: str = "",
+    available_categories: Optional[List[str]] = None,
+) -> Optional[Dict[str, str]]:
+    """
+    Pipeline gap-filler using Gemini API when no ingredient list is detected:
+    identifies the product name and best-matching food category so the
+    unbranded CategoryRiskProfile fallback gives an accurate estimate.
+    """
+    api_key = settings.get_api_key()
+    if not api_key:
+        return None
+
+    categories = available_categories or [
+        "Namkeen / Fried Snacks",
+        "Biscuits & Cookies",
+        "Instant Noodles",
+        "Packaged Juices & Drinks",
+        "Breakfast Cereals",
+        "Chocolates & Confectionery",
+        "Spices & Masalas",
+    ]
+
+    try:
+        from google import genai
+        from google.genai import types
+        from PIL import Image
+
+        client = genai.Client(api_key=api_key)
+        prompt = (
+            "No printed ingredient list was detected on this food item. "
+            f"Identify the product name and classify it into exactly ONE of these categories: {categories}.\n"
+            f"Product hint: {product_name or 'unknown'}\n"
+            f"Extracted text cues: {raw_text[:400] if raw_text else 'none'}"
+        )
+        contents: list[Any] = [prompt]
+        if image_path and os.path.exists(image_path):
+            with Image.open(image_path) as img:
+                img.load()
+                contents.append(img.copy())
+
+        response = client.models.generate_content(
+            model=settings.GEMINI_ANALYSIS_MODEL,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=InferredCategoryResult,
+                temperature=0.1,
+            ),
+        )
+        raw = (response.text or "").strip()
+        if raw.startswith("```json"):
+            raw = raw[7:]
+        if raw.startswith("```"):
+            raw = raw[3:]
+        if raw.endswith("```"):
+            raw = raw[:-3]
+        data = json.loads(raw.strip())
+        validated = InferredCategoryResult.model_validate(data)
+        return validated.model_dump()
+    except Exception as e:
+        logger.warning(f"Gemini category inference failed: {e}")
+        return None

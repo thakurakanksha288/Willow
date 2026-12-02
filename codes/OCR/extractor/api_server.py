@@ -13,7 +13,9 @@ Run:
 
 import os
 import sys
+import shutil
 import tempfile
+import uuid
 import json
 from pathlib import Path
 
@@ -43,6 +45,50 @@ from extraction.gemini_vision import GeminiVisionExtractor
 from extraction.parser import parse_extraction_output, parse_ingredient_list
 from classifier import classify_product
 from off_service import search_by_name, lookup_by_barcode, extract_off_data, compute_blended_score
+from services.gemini_analysis_service import infer_unbranded_category_with_gemini
+
+UPLOADS_DIR = _BASE_DIR / "uploads"
+UPLOADS_DIR.mkdir(exist_ok=True)
+
+
+def _save_validated_image(tmp_path: str, ext: str) -> str:
+    """Persist validated product image to D5 storage and return relative URI."""
+    filename = f"{uuid.uuid4().hex}{ext}"
+    dest = UPLOADS_DIR / filename
+    shutil.copy2(tmp_path, dest)
+    return f"uploads/{filename}"
+
+
+def _log_extraction(user_id, image_uri: str | None, provider: str, raw_text: str, confidence: float, panel_detected: bool):
+    try:
+        conn = get_db_connection()
+        conn.execute(
+            """
+            INSERT INTO extractions (user_id, image_uri, provider, raw_text, confidence, panel_detected)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, image_uri, provider, raw_text, float(confidence or 0.0), 1 if panel_detected else 0),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
+def _log_manual_entry(user_id, product_name: str, entered_text: str):
+    try:
+        conn = get_db_connection()
+        conn.execute(
+            """
+            INSERT INTO manual_ingredient_entries (user_id, product_name, entered_text)
+            VALUES (?, ?, ?)
+            """,
+            (user_id, product_name, entered_text),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
 from image_quality import check_image_quality
 from routes.analysis_routes import analysis_bp
 
@@ -58,6 +104,26 @@ app.register_blueprint(analysis_bp)
 
 ALLOWED_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB limit
+app.config["MAX_CONTENT_LENGTH"] = MAX_FILE_SIZE
+
+
+def _json_dict() -> dict:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _str_field(data: dict, key: str, default: str = "") -> str:
+    val = data.get(key)
+    return val.strip() if isinstance(val, str) else default
+
+
+def _get_available_categories() -> list[str]:
+    conn = get_db_connection()
+    try:
+        rows = conn.execute("SELECT name FROM categories ORDER BY name ASC").fetchall()
+        return [r["name"] for r in rows]
+    finally:
+        conn.close()
 
 
 def get_extractor(provider: str):
@@ -72,68 +138,74 @@ def get_extractor(provider: str):
 
 @app.route("/api/auth/register", methods=["POST"])
 def register():
-    data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
-    email = (data.get("email") or "").strip().lower()
-    password = data.get("password") or ""
+    data = _json_dict()
+    username = _str_field(data, "username")
+    email = _str_field(data, "email").lower()
+    password = data.get("password") if isinstance(data.get("password"), str) else ""
 
     val_err = validate_user_input(username, email, password)
     if val_err:
         return jsonify({"error": val_err}), 400
 
     conn = get_db_connection()
-    cursor = conn.cursor()
-
-    # Check for existing email or username
-    cursor.execute("SELECT id FROM users WHERE email = ? OR username = ?", (email, username))
-    if cursor.fetchone():
-        conn.close()
-        return jsonify({"error": "An account with this email or username already exists."}), 409
-
-    hashed = hash_password(password)
     try:
+        cursor = conn.cursor()
+        # Check case-insensitively for existing email or username (matches login)
         cursor.execute(
-            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
-            (username, email, hashed),
+            "SELECT id FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?",
+            (email, username.lower()),
         )
-        user_id = cursor.lastrowid
-        conn.commit()
-    except Exception as e:
+        if cursor.fetchone():
+            return jsonify({"error": "An account with this email or username already exists."}), 409
+
+        hashed = hash_password(password)
+        try:
+            cursor.execute(
+                "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+                (username, email, hashed),
+            )
+            user_id = cursor.lastrowid
+            conn.commit()
+        except Exception:
+            return jsonify({"error": "Failed to create account. Please try again."}), 500
+
+        token = generate_token(user_id, username, email)
+        return jsonify({
+            "message": "Account created successfully",
+            "token": token,
+            "user": {
+                "id": user_id,
+                "username": username,
+                "email": email,
+            }
+        }), 201
+    finally:
         conn.close()
-        return jsonify({"error": "Failed to create account. Please try again."}), 500
-
-    token = generate_token(user_id, username, email)
-    conn.close()
-
-    return jsonify({
-        "message": "Account created successfully",
-        "token": token,
-        "user": {
-            "id": user_id,
-            "username": username,
-            "email": email,
-        }
-    }), 201
 
 
 @app.route("/api/auth/login", methods=["POST"])
 def login():
-    data = request.get_json(silent=True) or {}
-    identifier = (data.get("identifier") or data.get("email") or data.get("username") or "").strip().lower()
-    password = data.get("password") or ""
+    data = _json_dict()
+    identifier = (
+        _str_field(data, "identifier")
+        or _str_field(data, "email")
+        or _str_field(data, "username")
+    ).lower()
+    password = data.get("password") if isinstance(data.get("password"), str) else ""
 
     if not identifier or not password:
         return jsonify({"error": "Please provide your email/username and password."}), 400
 
     conn = get_db_connection()
-    cursor = conn.cursor()
-
-    cursor.execute(
-        "SELECT id, username, email, password_hash FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?",
-        (identifier, identifier),
-    )
-    user = cursor.fetchone()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, username, email, password_hash FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?",
+            (identifier, identifier),
+        )
+        user = cursor.fetchone()
+    finally:
+        conn.close()
 
     if not user or not verify_password(password, user["password_hash"]):
         return jsonify({"error": "Invalid email/username or password."}), 401
@@ -156,21 +228,20 @@ def login():
 def me():
     user_id = int(request.user.get("user_id", request.user.get("sub", 0)))
     conn = get_db_connection()
-    cursor = conn.cursor()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, username, email, created_at FROM users WHERE id = ?", (user_id,))
+        user = cursor.fetchone()
+        if not user:
+            return jsonify({"error": "User not found"}), 404
 
-    cursor.execute("SELECT id, username, email, created_at FROM users WHERE id = ?", (user_id,))
-    user = cursor.fetchone()
+        cursor.execute("SELECT COUNT(*) FROM scans WHERE user_id = ?", (user_id,))
+        scan_count = cursor.fetchone()[0]
 
-    cursor.execute("SELECT COUNT(*) FROM scans WHERE user_id = ?", (user_id,))
-    scan_count = cursor.fetchone()[0]
-
-    cursor.execute("SELECT COUNT(*) FROM favorites WHERE user_id = ?", (user_id,))
-    favorite_count = cursor.fetchone()[0]
-
-    conn.close()
-
-    if not user:
-        return jsonify({"error": "User not found"}), 404
+        cursor.execute("SELECT COUNT(*) FROM favorites WHERE user_id = ?", (user_id,))
+        favorite_count = cursor.fetchone()[0]
+    finally:
+        conn.close()
 
     return jsonify({
         "user": {
@@ -190,6 +261,7 @@ def me():
 
 @app.route("/extract", methods=["POST"])
 @app.route("/api/extract", methods=["POST"])
+@optional_token
 def extract():
     """Verbatim text and ingredient extraction from uploaded package image."""
     if "image" not in request.files:
@@ -198,9 +270,10 @@ def extract():
     file = request.files["image"]
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in ALLOWED_EXTS:
-        return jsonify({"error": f"Unsupported file type '{ext}'. Allowed: jpg, jpeg, png, webp."}), 400
+        return jsonify({"error": f"Unsupported file type '{ext}'. Allowed: jpg, jpeg, png, webp, bmp."}), 400
 
     provider = request.form.get("provider", "gemini")
+    user_id = int(request.user.get("user_id", request.user.get("sub", 0))) if getattr(request, "user", None) else None
 
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
         file.save(tmp.name)
@@ -219,8 +292,16 @@ def extract():
             }), 422
 
         extractor = get_extractor(provider)
-        result = extractor.extract(tmp_path)
+        try:
+            result = extractor.extract(tmp_path)
+        except Exception:
+            if provider != "tesseract":
+                result = TesseractExtractor().extract(tmp_path)
+            else:
+                raise
         parsed = parse_extraction_output(result.raw_text)
+        image_uri = _save_validated_image(tmp_path, ext)
+        _log_extraction(user_id, image_uri, result.provider, result.raw_text, result.confidence, bool(parsed.ingredients))
 
         return jsonify({
             "raw_text": result.raw_text,
@@ -229,6 +310,7 @@ def extract():
             "product_name": parsed.product_name,
             "confidence": result.confidence,
             "provider": result.provider,
+            "image_uri": image_uri,
         })
     except ExtractionError as e:
         return jsonify({"error": str(e)}), 400
@@ -247,16 +329,23 @@ def extract():
 @optional_token
 def analyze():
     """Analyzes a structured list of ingredients against curated FSSAI database."""
-    data = request.get_json(silent=True) or {}
-    product_name = (data.get("product_name") or "").strip()
+    data = _json_dict()
+    product_name = _str_field(data, "product_name")
     ingredients = data.get("ingredients") or []
-    fssai_number = (data.get("fssai_number") or "").strip() or None
-    manual_category = (data.get("category") or "").strip() or None
+    fssai_number = _str_field(data, "fssai_number") or None
+    manual_category = _str_field(data, "category") or None
     user_id = int(request.user.get("user_id", request.user.get("sub", 0))) if request.user else None
 
     # Handle single string input if sent instead of array
     if isinstance(ingredients, str):
+        _log_manual_entry(user_id, product_name, ingredients)
         ingredients = parse_ingredient_list(ingredients)
+    elif isinstance(ingredients, list):
+        ingredients = [str(i).strip() for i in ingredients if str(i).strip()]
+        if ingredients:
+            _log_manual_entry(user_id, product_name, ", ".join(ingredients))
+    else:
+        return jsonify({"error": "'ingredients' must be a list of strings or a comma-separated string"}), 400
 
     result = classify_product(
         product_name=product_name,
@@ -296,8 +385,8 @@ def scan_and_analyze():
         return jsonify({"error": f"Unsupported file type '{ext}'"}), 400
 
     provider = request.form.get("provider", "gemini")
-    product_hint = request.form.get("product_name", "")
-    manual_category = request.form.get("category", "")
+    product_hint = (request.form.get("product_name") or "").strip()
+    manual_category = (request.form.get("category") or "").strip()
     user_id = int(request.user.get("user_id", request.user.get("sub", 0))) if request.user else None
 
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
@@ -317,16 +406,42 @@ def scan_and_analyze():
             }), 422
 
         extractor = get_extractor(provider)
-        result = extractor.extract(tmp_path)
+        try:
+            result = extractor.extract(tmp_path)
+        except Exception:
+            if provider != "tesseract":
+                result = TesseractExtractor().extract(tmp_path)
+            else:
+                raise
         parsed = parse_extraction_output(result.raw_text)
+        image_uri = _save_validated_image(tmp_path, ext)
+        _log_extraction(user_id, image_uri, result.provider, result.raw_text, result.confidence, bool(parsed.ingredients))
 
         p_name = product_hint or parsed.product_name or "Scanned Product"
+        inferred_cat = manual_category or None
+
+        # Pipeline gap-filler: if no ingredient list was detected, use Gemini Vision/API
+        # to identify the product and sub-category for the generic risk profile fallback.
+        if not parsed.ingredients and not inferred_cat:
+            inferred = infer_unbranded_category_with_gemini(
+                image_path=tmp_path,
+                product_name=p_name,
+                raw_text=result.raw_text,
+                available_categories=_get_available_categories(),
+            )
+            if inferred:
+                if not product_hint and not parsed.product_name and inferred.get("product_name"):
+                    p_name = inferred["product_name"]
+                if inferred.get("category"):
+                    inferred_cat = inferred["category"]
+
         analysis = classify_product(
             product_name=p_name,
             raw_ingredients=parsed.ingredients,
             fssai_number=parsed.fssai_number,
             user_id=user_id,
-            manual_category=manual_category or None,
+            image_path=image_uri,
+            manual_category=inferred_cat,
         )
 
         # Enrich with Open Food Facts (non-blocking)
@@ -345,6 +460,9 @@ def scan_and_analyze():
 
         analysis["raw_text"] = result.raw_text
         analysis["provider"] = result.provider
+        analysis["image_uri"] = image_uri
+        if parsed.nutrition_data:
+            analysis["nutrition_data"] = parsed.nutrition_data
         return jsonify(analysis), 200
 
     except ExtractionError as e:
@@ -365,31 +483,34 @@ def scan_and_analyze():
 def history():
     user_id = int(request.user.get("user_id", request.user.get("sub", 0)))
     conn = get_db_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT s.id, s.product_name, s.category, s.risk_score, s.confidence,
-               s.flagged_json, s.clean_json, s.unknown_json, s.fssai_number,
-               s.is_fallback, s.fallback_note, s.created_at,
-               CASE WHEN f.id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite
-        FROM scans s
-        LEFT JOIN favorites f ON s.id = f.scan_id AND f.user_id = s.user_id
-        WHERE s.user_id = ?
-        ORDER BY s.created_at DESC
-        LIMIT 50
-    """, (user_id,))
-    rows = cursor.fetchall()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT s.id, s.product_name, s.category, s.risk_score, s.confidence,
+                   s.flagged_json, s.clean_json, s.unknown_json, s.fssai_number,
+                   s.is_fallback, s.fallback_note, s.created_at,
+                   CASE WHEN f.id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite
+            FROM scans s
+            LEFT JOIN favorites f ON s.id = f.scan_id AND f.user_id = s.user_id
+            WHERE s.user_id = ?
+            ORDER BY s.created_at DESC
+            LIMIT 50
+        """, (user_id,))
+        rows = cursor.fetchall()
+    finally:
+        conn.close()
 
     items = []
     for r in rows:
+        flagged = json.loads(r["flagged_json"] or "[]")
         items.append({
             "id": r["id"],
             "product_name": r["product_name"],
             "category": r["category"],
             "risk_score": r["risk_score"],
             "confidence": r["confidence"],
-            "flagged": json.loads(r["flagged_json"] or "[]"),
+            "flagged_count": len(flagged),
+            "flagged": flagged,
             "clean": json.loads(r["clean_json"] or "[]"),
             "unknown": json.loads(r["unknown_json"] or "[]"),
             "fssai_number": r["fssai_number"],
@@ -407,21 +528,34 @@ def history():
 def toggle_favorite(scan_id):
     user_id = int(request.user.get("user_id", request.user.get("sub", 0)))
     conn = get_db_connection()
-    cursor = conn.cursor()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id FROM scans WHERE id = ? AND user_id = ?",
+            (scan_id, user_id),
+        )
+        if not cursor.fetchone():
+            return jsonify({"error": "Scan not found"}), 404
 
-    cursor.execute("SELECT id FROM favorites WHERE user_id = ? AND scan_id = ?", (user_id, scan_id))
-    existing = cursor.fetchone()
+        cursor.execute(
+            "SELECT id FROM favorites WHERE user_id = ? AND scan_id = ?",
+            (user_id, scan_id),
+        )
+        existing = cursor.fetchone()
 
-    if existing:
-        cursor.execute("DELETE FROM favorites WHERE id = ?", (existing["id"],))
+        if existing:
+            cursor.execute("DELETE FROM favorites WHERE id = ?", (existing["id"],))
+            conn.commit()
+            return jsonify({"is_favorite": False, "message": "Removed from favorites"})
+
+        cursor.execute(
+            "INSERT INTO favorites (user_id, scan_id) VALUES (?, ?)",
+            (user_id, scan_id),
+        )
         conn.commit()
-        conn.close()
-        return jsonify({"is_favorite": False, "message": "Removed from favorites"})
-    else:
-        cursor.execute("INSERT INTO favorites (user_id, scan_id) VALUES (?, ?)", (user_id, scan_id))
-        conn.commit()
-        conn.close()
         return jsonify({"is_favorite": True, "message": "Added to favorites"})
+    finally:
+        conn.close()
 
 
 @app.route("/api/favorites", methods=["GET"])
@@ -429,29 +563,38 @@ def toggle_favorite(scan_id):
 def list_favorites():
     user_id = int(request.user.get("user_id", request.user.get("sub", 0)))
     conn = get_db_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT s.id, s.product_name, s.category, s.risk_score, s.confidence,
-               s.flagged_json, s.clean_json, s.fssai_number, s.created_at
-        FROM favorites f
-        JOIN scans s ON f.scan_id = s.id
-        WHERE f.user_id = ?
-        ORDER BY f.created_at DESC
-    """, (user_id,))
-    rows = cursor.fetchall()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT s.id, s.product_name, s.category, s.risk_score, s.confidence,
+                   s.flagged_json, s.clean_json, s.unknown_json, s.fssai_number,
+                   s.is_fallback, s.fallback_note, s.created_at
+            FROM favorites f
+            JOIN scans s ON f.scan_id = s.id
+            WHERE f.user_id = ? AND s.user_id = ?
+            ORDER BY f.created_at DESC
+        """, (user_id, user_id))
+        rows = cursor.fetchall()
+    finally:
+        conn.close()
 
     items = []
     for r in rows:
+        flagged = json.loads(r["flagged_json"] or "[]")
         items.append({
             "id": r["id"],
             "product_name": r["product_name"],
             "category": r["category"],
             "risk_score": r["risk_score"],
             "confidence": r["confidence"],
-            "flagged_count": len(json.loads(r["flagged_json"] or "[]")),
+            "flagged_count": len(flagged),
+            "flagged": flagged,
+            "clean": json.loads(r["clean_json"] or "[]"),
+            "unknown": json.loads(r["unknown_json"] or "[]"),
             "fssai_number": r["fssai_number"],
+            "is_fallback": bool(r["is_fallback"]),
+            "fallback_note": r["fallback_note"],
+            "is_favorite": True,
             "created_at": r["created_at"],
         })
 
@@ -481,12 +624,18 @@ def categories():
 def category_risk_profiles():
     """
     Return full category risk profiles for unbranded product fallback (FR-12, FR-13).
-    Includes keywords used to auto-detect food sub-category from product name/image text.
+    Reads from category_risk_profiles (D3) merged with categories keywords.
     """
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, name, generic_risk, note, keywords FROM categories ORDER BY name ASC"
+        """
+        SELECT c.id, p.sub_category_name AS name, p.generic_risk,
+               p.estimated_risk_summary AS note, p.typical_harmful_additives AS keywords
+        FROM category_risk_profiles p
+        LEFT JOIN categories c ON c.name = p.sub_category_name
+        ORDER BY p.sub_category_name ASC
+        """
     )
     rows = cursor.fetchall()
     conn.close()
@@ -540,9 +689,9 @@ def health():
 @optional_token
 def off_lookup():
     """Look up a product on Open Food Facts by name or barcode."""
-    data = request.get_json(silent=True) or {}
-    product_name = (data.get("product_name") or "").strip()
-    barcode = (data.get("barcode") or "").strip()
+    data = _json_dict()
+    product_name = _str_field(data, "product_name")
+    barcode = _str_field(data, "barcode")
 
     if not product_name and not barcode:
         return jsonify({"error": "Provide 'product_name' or 'barcode'"}), 400
@@ -562,4 +711,5 @@ def off_lookup():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=True)
+    debug = os.environ.get("FLASK_DEBUG", "0") == "1"
+    app.run(host="0.0.0.0", port=port, debug=debug)

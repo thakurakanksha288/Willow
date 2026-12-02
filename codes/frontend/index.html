@@ -126,19 +126,19 @@
   <div>
     <div class="eyebrow">TRY THE WILLOW EXPERIENCE</div>
     <h2>Scan first.<br><span>Buy smarter.</span></h2>
-    <p>Upload a food label to preview the interaction. The current demo simulates the result; connect your OCR and scoring backend for live analysis.</p>
+    <p>Upload a food label to run live Gemini Vision OCR, FSSAI additive classification, and real-time risk scoring.</p>
   </div>
   <div class="scanner">
     <input id="file" type="file" accept="image/*" hidden>
     <div id="upload">
-      <div class="camera">⌾</div><h3>Drop your label here</h3><p>or choose a photo</p>
+      <div class="camera">⌾</div><h3>Drop your label here</h3><p id="upload-status">or choose a photo (Good lighting · Flat label)</p>
       <button class="pill dark" id="choose">Choose photo</button>
       <small>Packaged · regional · unbranded</small>
     </div>
     <div id="result" class="hidden result">
-      <div class="result-circle">78<small>/100</small></div>
-      <div><small>WILLOW ANALYSIS</small><h3 id="filename">Your product</h3><p>Good choice in this demo analysis.</p></div>
-      <div class="result-tags"><span>✓ Nutrition</span><span>✓ Ingredients</span><span>! Additives</span></div>
+      <div class="result-circle"><span id="score-val">--</span><small>/100</small></div>
+      <div><small id="result-meta">WILLOW ANALYSIS</small><h3 id="filename">Your product</h3><p id="result-summary">Analyzing...</p></div>
+      <div class="result-tags" id="result-tags"><span>✓ Nutrition</span><span>✓ Ingredients</span><span>! Additives</span></div>
       <button id="again">Scan another</button>
     </div>
   </div>

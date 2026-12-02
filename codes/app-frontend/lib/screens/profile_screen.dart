@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../config/app_config.dart';
 import '../services/auth_service.dart';
+import '../services/dietary_watchlist_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/willow_controls.dart';
+import '../widgets/willow_motion.dart';
+import '../widgets/willow_ui.dart';
 import 'auth/login_screen.dart';
-import 'auth/register_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -12,344 +17,529 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  static const _securityFeatures = <({
+    IconData icon,
+    String title,
+    String subtitle,
+  })>[
+    (
+      icon: Icons.shield_outlined,
+      title: 'FSSAI Regulation Aligned',
+      subtitle:
+          'Ingredient harm rules are matched directly against Indian Food Safety Standards Compendium, not generic US/EU databases.',
+    ),
+    (
+      icon: Icons.public_outlined,
+      title: 'Open Food Facts Validated',
+      subtitle:
+          'Products are cross-referenced with Open Food Facts global database for NutriScore grades and NOVA processing levels.',
+    ),
+    (
+      icon: Icons.lock_outline_rounded,
+      title: 'Salted PBKDF2 Password Security',
+      subtitle:
+          'All passwords and session tokens are cryptographically secured with salted hashing and HS256 JWT signatures.',
+    ),
+    (
+      icon: Icons.visibility_off_outlined,
+      title: 'Zero Data Selling',
+      subtitle:
+          'Your food preferences and scan history remain private and are never monetized.',
+    ),
+  ];
+
   final _auth = AuthService();
+  final _theme = ThemeController();
+  final _watchlist = DietaryWatchlistService();
 
   @override
   void initState() {
     super.initState();
-    _auth.addListener(_onAuthChange);
+    _auth.addListener(_onStateChange);
+    _theme.addListener(_onStateChange);
+    _watchlist.addListener(_onStateChange);
+    if (_auth.token != null) {
+      unawaited(_auth.refreshProfile());
+    }
   }
 
   @override
   void dispose() {
-    _auth.removeListener(_onAuthChange);
+    _auth.removeListener(_onStateChange);
+    _theme.removeListener(_onStateChange);
+    _watchlist.removeListener(_onStateChange);
     super.dispose();
   }
 
-  void _onAuthChange() {
+  void _onStateChange() {
     if (mounted) setState(() {});
   }
 
+  void _openAuthScreen({int initialTabIndex = 0}) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) => LoginScreen(
+          initialTabIndex: initialTabIndex,
+          onLoginSuccess: () => Navigator.of(ctx).popUntil((r) => r.isFirst),
+        ),
+      ),
+    );
+  }
+
+  int get _themeTabIndex => switch (_theme.mode) {
+        ThemeMode.light => 0,
+        ThemeMode.dark => 1,
+        ThemeMode.system => 2,
+      };
+
   @override
   Widget build(BuildContext context) {
+    final p = AppTheme.palette(context);
     final user = _auth.currentUser;
+    final canPop = Navigator.of(context).canPop();
+    final isSignedIn = !_auth.isGuest && user != null;
 
     return Scaffold(
-      backgroundColor: AppTheme.bgLight,
+      backgroundColor: p.canvas,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: p.card,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppTheme.textPrimary),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: const Text(
-          "Profile & Security",
+        automaticallyImplyLeading: false,
+        leading: canPop
+            ? IconButton(
+                icon: Icon(
+                  Icons.arrow_back_rounded,
+                  color: p.textPrimary,
+                ),
+                onPressed: () => Navigator.of(context).maybePop(),
+              )
+            : null,
+        title: Text(
+          'Profile & Security',
           style: TextStyle(
             fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
+            fontWeight: FontWeight.w700,
+            color: p.textPrimary,
           ),
         ),
         centerTitle: true,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // User Card
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppTheme.cardBorder),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.02),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: _auth.isAuthenticated && user != null
-                    ? Column(
-                        children: [
-                          Row(
+        child: ResponsiveFrame(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // User / Verification Card with subtle Shine Border when signed in (#18018)
+                WillowBorderBeam(
+                  enabled: isSignedIn,
+                  borderRadius: 24,
+                  strokeWidth: 1.8,
+                  beamColor: p.actionGreen,
+                  duration: const Duration(milliseconds: 3600),
+                  child: WillowCard(
+                    child: isSignedIn
+                        ? Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 64,
+                                    height: 64,
+                                    decoration: BoxDecoration(
+                                      color: p.pillLight,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: p.brandGreen
+                                            .withValues(alpha: 0.3),
+                                        width: 2,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        user.username.isNotEmpty
+                                            ? user.username[0].toUpperCase()
+                                            : 'U',
+                                        style: TextStyle(
+                                          fontSize: 26,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.brandGreen,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          user.username,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w800,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          user.email,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        const WillowStatusPill(
+                                          label: 'FSSAI Verified Member',
+                                          icon: Icons.verified_user_rounded,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 20),
+                              Divider(color: p.border),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _buildStatItem(
+                                      'Products Scanned',
+                                      user.scanCount,
+                                      p,
+                                    ),
+                                  ),
+                                  Container(
+                                    width: 1,
+                                    height: 36,
+                                    color: p.border,
+                                  ),
+                                  Expanded(
+                                    child: _buildStatItem(
+                                      'Saved Favorites',
+                                      user.favoriteCount,
+                                      p,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          )
+                        : Column(
                             children: [
                               Container(
                                 width: 64,
                                 height: 64,
                                 decoration: BoxDecoration(
-                                  color: AppTheme.primaryPurpleLight,
+                                  color: p.pillLight,
                                   shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppTheme.primaryPurple.withValues(alpha: 0.3),
-                                    width: 2,
-                                  ),
                                 ),
-                                child: Center(
-                                  child: Text(
-                                    user.username.isNotEmpty
-                                        ? user.username[0].toUpperCase()
-                                        : "U",
-                                    style: const TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.primaryPurple,
-                                    ),
-                                  ),
+                                child: Icon(
+                                  Icons.eco_rounded,
+                                  size: 32,
+                                  color: p.brandGreen,
                                 ),
                               ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      user.username,
-                                      style: const TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      user.email,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.cleanGreenBg,
-                                        borderRadius: BorderRadius.circular(10),
+                              const SizedBox(height: 14),
+                              Text(
+                                'Guest Mode Active',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: p.brandGreen,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Sign in to synchronize your scans across devices and bookmark healthy swaps.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ElevatedButton(
+                                      onPressed: () =>
+                                          _openAuthScreen(initialTabIndex: 0),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: p.actionGreen,
+                                        foregroundColor: Colors.white,
+                                        minimumSize: const Size(0, 48),
+                                        shape: const StadiumBorder(),
+                                        elevation: 0,
                                       ),
                                       child: const Text(
-                                        "🛡️ FSSAI Verified Member",
+                                        'Sign In',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.cleanGreen,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          const Divider(color: AppTheme.dividerColor),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _buildStatItem("Products Scanned", "${user.scanCount}"),
-                              Container(
-                                width: 1,
-                                height: 36,
-                                color: AppTheme.dividerColor,
-                              ),
-                              _buildStatItem("Saved Favorites", "${user.favoriteCount}"),
-                            ],
-                          ),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: const BoxDecoration(
-                              color: AppTheme.primaryPurpleLight,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Center(
-                              child: Text("🌱", style: TextStyle(fontSize: 30)),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            "Guest Mode Active",
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.primaryPurple,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            "Sign in to synchronize your scans across mobile devices and bookmark healthy swaps.",
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ElevatedButton(
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (context) => const LoginScreen(),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () =>
+                                          _openAuthScreen(initialTabIndex: 1),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: p.brandGreen,
+                                        minimumSize: const Size(0, 48),
+                                        side: BorderSide(
+                                          color: p.border,
+                                          width: 1.5,
+                                        ),
+                                        shape: const StadiumBorder(),
                                       ),
-                                    );
-                                  },
-                                  child: const Text("Sign In"),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (context) => const RegisterScreen(),
+                                      child: const Text(
+                                        'Register',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
-                                    );
-                                  },
-                                  child: const Text("Register"),
-                                ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                        ],
+                  ),
+                ),
+
+                const SizedBox(height: 22),
+
+                Text(
+                  'Appearance',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                WillowCard(
+                  padding: const EdgeInsets.all(14),
+                  borderRadius: 20,
+                  boxShadow: null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Botanical Theme',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
                       ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Security & Health Standards Banner
-              const Text(
-                "Trust, Safety & Security",
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.textPrimary,
+                      const SizedBox(height: 4),
+                      Text(
+                        'Switch between warm parchment and dark slate.',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                      const SizedBox(height: 12),
+                      WillowSegmentedTabs(
+                        labels: const ['Light', 'Dark', 'System'],
+                        selectedIndex: _themeTabIndex,
+                        height: 42,
+                        onChanged: (idx) {
+                          final next = switch (idx) {
+                            1 => ThemeMode.dark,
+                            2 => ThemeMode.system,
+                            _ => ThemeMode.light,
+                          };
+                          unawaited(_theme.setMode(next));
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppTheme.cardBorder),
-                ),
-                child: Column(
+
+                const SizedBox(height: 22),
+
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _buildSecurityRow(
-                      icon: Icons.shield_outlined,
-                      title: "FSSAI Regulation Aligned",
-                      subtitle:
-                          "Ingredient harm rules are matched directly against Indian Food Safety Standards Compendium, not generic US/EU databases.",
+                    Text(
+                      'Dietary Watchlist',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: p.textPrimary,
+                      ),
                     ),
-                    const Divider(color: AppTheme.dividerColor, height: 24),
-                    _buildSecurityRow(
-                      icon: Icons.public_outlined,
-                      title: "Open Food Facts Validated",
-                      subtitle:
-                          "Products are cross-referenced with Open Food Facts global database for NutriScore grades and NOVA processing levels.",
-                    ),
-                    const Divider(color: AppTheme.dividerColor, height: 24),
-                    _buildSecurityRow(
-                      icon: Icons.lock_outline_rounded,
-                      title: "Salted PBKDF2 Password Security",
-                      subtitle:
-                          "All passwords and session tokens are cryptographically secured with salted hashing and HS256 JWT signatures.",
-                    ),
-                    const Divider(color: AppTheme.dividerColor, height: 24),
-                    _buildSecurityRow(
-                      icon: Icons.visibility_off_outlined,
-                      title: "Zero Data Selling",
-                      subtitle:
-                          "Your food preferences and scan history remain private and are never monetized.",
+                    WillowStatusPill(
+                      label: '${_watchlist.enabledIds.length} active',
+                      backgroundColor: _watchlist.enabledIds.isNotEmpty
+                          ? p.pillLight
+                          : p.container,
+                      foregroundColor: _watchlist.enabledIds.isNotEmpty
+                          ? p.pillText
+                          : p.textMuted,
                     ),
                   ],
                 ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Sign Out Button (if logged in)
-              if (_auth.isAuthenticated) ...[
-                SizedBox(
-                  height: 50,
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      await _auth.logout();
-                      if (!mounted) return;
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text("Signed out successfully")),
-                      );
-                    },
-                    icon: const Icon(
-                      Icons.logout_rounded,
-                      color: AppTheme.scoreRedColor,
-                      size: 20,
-                    ),
-                    label: const Text(
-                      "Sign Out",
-                      style: TextStyle(
-                        color: AppTheme.scoreRedColor,
-                        fontWeight: FontWeight.w700,
+                const SizedBox(height: 10),
+                WillowCard(
+                  padding: const EdgeInsets.all(14),
+                  borderRadius: 20,
+                  boxShadow: null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Highlight specific allergens or ingredients automatically on every scan.',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(
-                        color: AppTheme.scoreRedBg,
-                        width: 1.5,
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final rule
+                              in DietaryWatchlistService.availableRules)
+                            WillowFilterChip(
+                              label: rule.label,
+                              subtleVariant: true,
+                              isSelected: _watchlist.isEnabled(rule.id),
+                              onTap: () =>
+                                  unawaited(_watchlist.toggleRule(rule.id)),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 22),
+
+                Text(
+                  'Trust, Safety & Security',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                WillowCard(
+                  padding: const EdgeInsets.all(16),
+                  borderRadius: 20,
+                  boxShadow: null,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < _securityFeatures.length; i++) ...[
+                        if (i > 0) Divider(color: p.border, height: 24),
+                        _buildSecurityRow(
+                          icon: _securityFeatures[i].icon,
+                          title: _securityFeatures[i].title,
+                          subtitle: _securityFeatures[i].subtitle,
+                          p: p,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
+                if (_auth.isAuthenticated) ...[
+                  SizedBox(
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final wasGuest = _auth.isGuest;
+                        final nav = Navigator.of(context);
+                        await _auth.logout();
+                        if (!mounted) return;
+                        nav.popUntil((route) => route.isFirst);
+                        if (nav.context.mounted) {
+                          showWillowToast(
+                            nav.context,
+                            wasGuest
+                                ? 'Exited guest mode'
+                                : 'Signed out successfully',
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        Icons.logout_rounded,
+                        color: p.scoreTerracotta,
+                        size: 20,
+                      ),
+                      label: Text(
+                        _auth.isGuest ? 'Exit Guest Mode' : 'Sign Out',
+                        style: TextStyle(
+                          color: p.scoreTerracotta,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(
+                          color: p.scoreTerracotta.withValues(alpha: 0.35),
+                          width: 1.5,
+                        ),
+                        shape: const StadiumBorder(),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-              ],
+                  const SizedBox(height: 16),
+                ],
 
-              // App Version
-              const Center(
-                child: Text(
-                  "Willow Food Safety Scanner · v2.0.0",
-                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                Center(
+                  child: Text(
+                    '${AppConfig.appTagline} · v${AppConfig.appVersion}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.textMuted,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
-            ],
+                const SizedBox(height: 24),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildStatItem(String label, String value) {
+  Widget _buildStatItem(String label, int value, WillowPalette p) {
     return Column(
       children: [
-        Text(
-          value,
-          style: const TextStyle(
+        WillowAnimatedCounter(
+          value: value,
+          style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w800,
-            color: AppTheme.primaryPurple,
+            color: p.brandGreen,
           ),
         ),
         const SizedBox(height: 2),
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            color: p.textMuted,
+          ),
         ),
       ],
     );
@@ -359,6 +549,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required IconData icon,
     required String title,
     required String subtitle,
+    required WillowPalette p,
   }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -366,10 +557,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: AppTheme.primaryPurpleLight,
+            color: p.pillLight,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(icon, color: AppTheme.primaryPurple, size: 20),
+          child: Icon(icon, color: p.brandGreen, size: 20),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -378,18 +569,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
+                  color: p.textPrimary,
                 ),
               ),
               const SizedBox(height: 3),
               Text(
                 subtitle,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
-                  color: AppTheme.textSecondary,
+                  color: p.textMuted,
                   height: 1.35,
                 ),
               ),

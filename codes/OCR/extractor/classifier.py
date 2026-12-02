@@ -234,8 +234,8 @@ def _save_scan_record(cursor, user_id: int, result: dict, image_path: str | None
         INSERT INTO scans (
             user_id, product_name, category, risk_score, confidence,
             flagged_json, clean_json, unknown_json, fssai_number,
-            is_fallback, fallback_note, image_path
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            is_fallback, fallback_note, image_path, image_uri
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         user_id,
         result["product_name"],
@@ -248,6 +248,7 @@ def _save_scan_record(cursor, user_id: int, result: dict, image_path: str | None
         result.get("fssai_number"),
         1 if result.get("is_fallback") else 0,
         result.get("fallback_note"),
+        image_path,
         image_path,
     ))
     return cursor.lastrowid

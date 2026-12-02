@@ -101,10 +101,17 @@ def init_db():
         is_fallback INTEGER NOT NULL DEFAULT 0,
         fallback_note TEXT,
         image_path TEXT,
+        image_uri TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
     )
     """)
+
+    # Safe migration for existing databases missing image_uri
+    cursor.execute("PRAGMA table_info(scans)")
+    scan_cols = {row[1] for row in cursor.fetchall()}
+    if "image_uri" not in scan_cols:
+        cursor.execute("ALTER TABLE scans ADD COLUMN image_uri TEXT")
 
     # 7. Favorites table
     cursor.execute("""
@@ -119,12 +126,88 @@ def init_db():
     )
     """)
 
+    # 8. Category Risk Profiles table (D3 — ER/Class diagram)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS category_risk_profiles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sub_category_name TEXT UNIQUE NOT NULL,
+        generic_risk INTEGER NOT NULL,
+        estimated_risk_summary TEXT NOT NULL,
+        typical_harmful_additives TEXT NOT NULL
+    )
+    """)
+
+    # 9. Extractions audit table (ER: EXTRACTION)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS extractions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
+        image_uri TEXT,
+        provider TEXT NOT NULL,
+        raw_text TEXT,
+        confidence REAL NOT NULL DEFAULT 0.0,
+        panel_detected INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+    )
+    """)
+
+    # 10. Manual Ingredient Entries table (ER: MANUAL_INGREDIENT_ENTRY)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS manual_ingredient_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
+        product_name TEXT,
+        entered_text TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+    )
+    """)
+
     conn.commit()
 
     # Seed data if empty
     cursor.execute("SELECT COUNT(*) FROM categories")
     if cursor.fetchone()[0] == 0:
         _seed_initial_data(conn)
+
+    # Sync category_risk_profiles from categories if empty
+    cursor.execute("SELECT COUNT(*) FROM category_risk_profiles")
+    if cursor.fetchone()[0] == 0:
+        cursor.execute("SELECT name, generic_risk, note, keywords FROM categories")
+        for row in cursor.fetchall():
+            cursor.execute(
+                """
+                INSERT OR IGNORE INTO category_risk_profiles
+                    (sub_category_name, generic_risk, estimated_risk_summary, typical_harmful_additives)
+                VALUES (?, ?, ?, ?)
+                """,
+                (row["name"], row["generic_risk"], row["note"], row["keywords"]),
+            )
+        conn.commit()
+
+    # Idempotent migration: ensure Cooking Oils & Ghee category exists in existing DBs
+    cursor.execute(
+        """
+        INSERT OR IGNORE INTO categories (name, generic_risk, note, keywords)
+        VALUES (?, ?, ?, ?)
+        """,
+        (
+            "Cooking Oils & Ghee",
+            58,
+            "Pure cold-pressed or kachi ghani oils and traditional ghee are nutrient-dense fats; watch portion sizes and avoid refined oils with synthetic antioxidants (TBHQ/BHA).",
+            "oil,mustard oil,sunflower oil,groundnut oil,olive oil,ghee,vanaspati,cooking oil,edible oil,refined oil,cold pressed,kachi ghani",
+        ),
+    )
+    cursor.execute(
+        """
+        INSERT OR IGNORE INTO category_risk_profiles
+            (sub_category_name, generic_risk, estimated_risk_summary, typical_harmful_additives)
+        SELECT name, generic_risk, note, keywords FROM categories
+        WHERE name = 'Cooking Oils & Ghee'
+        """
+    )
+    conn.commit()
 
     conn.close()
 

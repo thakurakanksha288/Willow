@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../model/scan_model.dart';
 import '../services/auth_service.dart';
 import '../services/ingredient_scanner_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/willow_controls.dart';
+import '../widgets/willow_motion.dart';
+import '../widgets/willow_ui.dart';
+import 'compare_products_screen.dart';
 import 'results_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -20,44 +24,74 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   List<ScanHistoryItem> _allHistory = [];
   bool _isLoading = true;
+  bool _isFetching = false;
+  String? _loadError;
   int _activeFilterIndex = 0; // 0: All, 1: 75+ score, 2: Saved
   String _searchQuery = '';
+  Timer? _searchDebounce;
 
   @override
   void initState() {
     super.initState();
-    _loadHistory();
+    _loadHistory(showSpinner: true);
     _auth.addListener(_onAuthChanged);
-    _searchCtrl.addListener(() {
-      setState(() {
-        _searchQuery = _searchCtrl.text.trim().toLowerCase();
-      });
-    });
+    IngredientScannerService.historyVersion.addListener(_onAuthChanged);
+    _searchCtrl.addListener(_onSearchChanged);
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _auth.removeListener(_onAuthChanged);
+    IngredientScannerService.historyVersion.removeListener(_onAuthChanged);
+    _searchCtrl.removeListener(_onSearchChanged);
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  void _onAuthChanged() {
-    if (mounted) _loadHistory();
+  void _onSearchChanged() {
+    if (!mounted) return;
+    final next = _searchCtrl.text.trim().toLowerCase();
+    if (next == _searchQuery) return;
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 150), () {
+      if (mounted && next != _searchQuery) {
+        setState(() => _searchQuery = next);
+      }
+    });
   }
 
-  Future<void> _loadHistory() async {
-    setState(() => _isLoading = true);
+  void _onAuthChanged() {
+    if (mounted) _loadHistory(showSpinner: false);
+  }
+
+  Future<void> _loadHistory({bool showSpinner = false}) async {
+    if (_isFetching) return;
+    _isFetching = true;
+    if (showSpinner && mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
     try {
-      final items = await _scanner.getScanHistory();
+      final items = await _scanner.getScanHistory(throwOnServerError: true);
       if (mounted) {
         setState(() {
           _allHistory = items;
           _isLoading = false;
+          _loadError = null;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Could not load scan history. Pull down to retry.';
+        });
+      }
+    } finally {
+      _isFetching = false;
     }
   }
 
@@ -68,586 +102,564 @@ class _HistoryScreenState extends State<HistoryScreen> {
         final matchCat = item.category.toLowerCase().contains(_searchQuery);
         if (!matchName && !matchCat) return false;
       }
-      if (_activeFilterIndex == 1) {
-        return item.riskScore >= 75;
-      }
-      if (_activeFilterIndex == 2) {
-        return item.isFavorite;
-      }
+      if (_activeFilterIndex == 1) return item.riskScore >= 75;
+      if (_activeFilterIndex == 2) return item.isFavorite;
       return true;
     }).toList();
   }
 
-  // Calculated Real Statistics from Backend Scans
-  int get _totalScans => _allHistory.length;
-  int get _avgScore {
-    if (_allHistory.isEmpty) return 0;
-    final sum = _allHistory.fold<int>(0, (prev, e) => prev + e.riskScore);
-    return (sum / _allHistory.length).round();
+  String get _sectionHeading {
+    switch (_activeFilterIndex) {
+      case 1:
+        return 'High-Scoring Scans';
+      case 2:
+        return 'Saved Scans';
+      default:
+        return 'All Scans';
+    }
   }
-  int get _highScoresCount => _allHistory.where((e) => e.riskScore >= 75).length;
 
-  void _openScannedItem(ScanHistoryItem item) {
-    final analysis = ProductAnalysis(
-      scanId: item.id,
-      productName: item.productName,
-      category: item.category,
-      riskScore: item.riskScore,
-      scoreLabel: AppTheme.scoreLabel(item.riskScore),
-      confidence: item.confidence,
-      isFallback: item.isFallback,
-      fallbackNote: item.fallbackNote,
-      fssaiNumber: item.fssaiNumber,
-      isFavorite: item.isFavorite,
-      flagged: item.flagged,
-      clean: item.clean,
-      unknown: item.unknown,
-      alternatives: [],
+  void _cycleFilter() {
+    setState(() {
+      _activeFilterIndex = (_activeFilterIndex + 1) % 3;
+    });
+  }
+
+  Future<void> _openCompareDialog() async {
+    if (_allHistory.length < 2) {
+      showWillowToast(
+        context,
+        'Scan at least 2 products to compare them head-to-head.',
+        icon: Icons.compare_arrows_rounded,
+      );
+      return;
+    }
+    final p = AppTheme.palette(context);
+    int idxA = 0;
+    int idxB = 1;
+
+    final confirmed = await showWillowAdaptiveSheet<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Head-to-Head Compare',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Select two products from your scan history to compare scores and flagged additives.',
+              style: TextStyle(fontSize: 12, color: p.textMuted),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              initialValue: idxA,
+              decoration: InputDecoration(
+                labelText: 'Product A',
+                filled: true,
+                fillColor: p.container,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              items: List.generate(
+                _allHistory.length,
+                (i) => DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    '${_allHistory[i].productName} (${_allHistory[i].riskScore})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              onChanged: (v) {
+                if (v != null) setSheetState(() => idxA = v);
+              },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: idxB,
+              decoration: InputDecoration(
+                labelText: 'Product B',
+                filled: true,
+                fillColor: p.container,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              items: List.generate(
+                _allHistory.length,
+                (i) => DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    '${_allHistory[i].productName} (${_allHistory[i].riskScore})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              onChanged: (v) {
+                if (v != null) setSheetState(() => idxB = v);
+              },
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: idxA == idxB ? null : () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+              label: const Text('Compare Now'),
+            ),
+          ],
+        ),
+      ),
     );
 
+    if (confirmed == true && mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => CompareProductsScreen(
+            productA: ProductAnalysis.fromHistoryItem(_allHistory[idxA]),
+            productB: ProductAnalysis.fromHistoryItem(_allHistory[idxB]),
+          ),
+        ),
+      );
+    }
+  }
+
+  void _openScannedItem(ScanHistoryItem item) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ResultsScreen(analysis: analysis),
+        builder: (_) => ResultsScreen(
+          analysis: ProductAnalysis.fromHistoryItem(item),
+        ),
       ),
-    ).then((_) => _loadHistory());
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = AppTheme.palette(context);
     final filtered = _filteredHistory;
+    final totalScans = _allHistory.length;
+    final avgScore = totalScans == 0
+        ? 0
+        : (_allHistory.fold<int>(0, (prev, e) => prev + e.riskScore) /
+                totalScans)
+            .round();
+    final highScoresCount =
+        _allHistory.where((e) => e.riskScore >= 75).length;
+    final savedCount = _allHistory.where((e) => e.isFavorite).length;
 
     return Scaffold(
-      backgroundColor: AppTheme.bgLight,
-      body: Stack(
-        children: [
-          // ── Top Gradient Ambient Banner (Figma #2:2148) ──────────
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 300,
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: AppTheme.historyTopGradient,
+      backgroundColor: p.canvas,
+      body: SafeArea(
+        child: RefreshIndicator(
+          color: p.brandGreen,
+          backgroundColor: p.card,
+          onRefresh: () => _loadHistory(showSpinner: false),
+          child: ResponsiveFrame(
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
               ),
-            ),
-          ),
-
-          SafeArea(
-            child: RefreshIndicator(
-              color: AppTheme.primaryPurple,
-              onRefresh: _loadHistory,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // ── Brand Header (Figma #12:96) ─────────────────────────
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 34,
-                                height: 34,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.25),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.eco_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Brand Header
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: WillowBrandHeader(iconContainerSize: 34),
+                        ),
+                        const SizedBox(width: 8),
+                        if (_allHistory.length >= 2) ...[
+                          Tooltip(
+                            message: 'Compare two scans',
+                            child: WillowCircleIconButton(
+                              size: 40,
+                              backgroundColor: p.pillLight,
+                              boxShadow: null,
+                              border: Border.all(
+                                color: p.brandGreen.withValues(alpha: 0.35),
                               ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'willow',
-                                style: GoogleFonts.inter(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textHeading,
-                                ),
+                              onTap: _openCompareDialog,
+                              child: Icon(
+                                Icons.compare_arrows_rounded,
+                                color: p.brandGreen,
+                                size: 20,
                               ),
-                            ],
-                          ),
-                          Container(
-                            width: 36,
-                            height: 36,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.25),
-                              shape: BoxShape.circle,
                             ),
-                            child: const Icon(
-                              Icons.tune_rounded,
-                              color: AppTheme.textHeading,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Tooltip(
+                          message: 'Cycle filter ($_sectionHeading)',
+                          child: WillowCircleIconButton(
+                            size: 40,
+                            backgroundColor: _activeFilterIndex != 0
+                                ? p.pillLight
+                                : p.container,
+                            boxShadow: null,
+                            border: Border.all(
+                              color: _activeFilterIndex != 0
+                                  ? p.brandGreen.withValues(alpha: 0.4)
+                                  : p.border,
+                            ),
+                            onTap: _cycleFilter,
+                            child: Icon(
+                              Icons.filter_list_rounded,
+                              color: _activeFilterIndex != 0
+                                  ? p.brandGreen
+                                  : p.textPrimary,
                               size: 18,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-
-                    // ── Page Heading (Figma #12:103) ────────────────────────
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Scan history',
-                            style: GoogleFonts.inter(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.textHeading,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'A little knowledge, saved for later.',
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              color: AppTheme.textHeading,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── Stats Row (Figma #12:104) ───────────────────────────
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _buildStatCard(
-                              number: '$_totalScans',
-                              label: 'Total scans',
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildStatCard(
-                              number: _allHistory.isNotEmpty ? '$_avgScore' : '—',
-                              label: 'Avg. score',
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildStatCard(
-                              number: '$_highScoresCount',
-                              label: 'High scores',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // ── Main Content Container (Figma #2:2155) ───────────────
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.only(
-                          topLeft: Radius.circular(28),
-                          topRight: Radius.circular(28),
                         ),
+                      ],
+                    ),
+                  ),
+
+                  // Page Heading
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Scan history',
+                          style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.5,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'A little knowledge, saved for later.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: p.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Stats Row with Number Ticker counters (#21511)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _buildStatCard(
+                            value: totalScans,
+                            label: 'Total scans',
+                            p: p,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildStatCard(
+                            value: totalScans > 0 ? avgScore : null,
+                            label: 'Avg. score',
+                            p: p,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildStatCard(
+                            value: highScoresCount,
+                            label: 'High scores',
+                            p: p,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Main Content Container
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 22,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.card,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(28),
+                        topRight: Radius.circular(28),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Search Input (Figma #2:2160)
-                          Container(
-                            height: 46,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: AppTheme.borderLight),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppTheme.primaryPurple.withValues(alpha: 0.08),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.search_rounded,
-                                  color: AppTheme.textMuted,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _searchCtrl,
-                                    style: GoogleFonts.inter(
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Search Input
+                        Container(
+                          constraints: const BoxConstraints(minHeight: 46),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: p.canvas.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: p.border, width: 1),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                color: p.textMuted,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchCtrl,
+                                  textAlignVertical: TextAlignVertical.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: p.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    hintText: 'Search products or categories',
+                                    hintStyle: TextStyle(
                                       fontSize: 13,
-                                      color: AppTheme.textPrimary,
+                                      color: p.textMuted,
                                     ),
-                                    decoration: InputDecoration(
-                                      hintText: 'Search products or brands',
-                                      hintStyle: GoogleFonts.inter(
-                                        fontSize: 13,
-                                        color: AppTheme.textMuted,
-                                      ),
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      filled: false,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(vertical: 12),
                                   ),
                                 ),
-                                if (_searchQuery.isNotEmpty)
-                                  GestureDetector(
-                                    onTap: () => _searchCtrl.clear(),
-                                    child: const Icon(
-                                      Icons.close_rounded,
-                                      size: 16,
-                                      color: AppTheme.textMuted,
-                                    ),
+                              ),
+                              if (_searchCtrl.text.isNotEmpty)
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                    color: p.textMuted,
                                   ),
-                              ],
-                            ),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                  ),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                ),
+                            ],
                           ),
-                          const SizedBox(height: 14),
+                        ),
+                        const SizedBox(height: 14),
 
-                          // Filter Pills (Figma #2:2163)
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            child: Row(
-                              children: [
-                                _buildFilterPill(
-                                  index: 0,
-                                  title: 'All scans · ${_allHistory.length}',
-                                ),
-                                const SizedBox(width: 8),
-                                _buildFilterPill(
-                                  index: 1,
-                                  title: '75+ score',
-                                ),
-                                const SizedBox(width: 8),
-                                _buildFilterPill(
-                                  index: 2,
-                                  title: 'Saved',
-                                ),
-                              ],
-                            ),
+                        // Filter Chips with live counts (#22213)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            children: [
+                              WillowFilterChip(
+                                label: 'All scans',
+                                count: totalScans,
+                                isSelected: _activeFilterIndex == 0,
+                                onTap: () =>
+                                    setState(() => _activeFilterIndex = 0),
+                              ),
+                              const SizedBox(width: 8),
+                              WillowFilterChip(
+                                label: '75+ score',
+                                count: highScoresCount,
+                                isSelected: _activeFilterIndex == 1,
+                                onTap: () =>
+                                    setState(() => _activeFilterIndex = 1),
+                              ),
+                              const SizedBox(width: 8),
+                              WillowFilterChip(
+                                label: 'Saved',
+                                count: savedCount,
+                                isSelected: _activeFilterIndex == 2,
+                                onTap: () =>
+                                    setState(() => _activeFilterIndex = 2),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 18),
+                        ),
+                        const SizedBox(height: 18),
 
-                          // History List
-                          if (_isLoading)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 40),
-                              child: Center(
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: AppTheme.primaryPurple,
-                                ),
-                              ),
-                            )
-                          else if (filtered.isEmpty)
-                            // Empty state — no dummy fallback items!
-                            Container(
-                              padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
-                              decoration: BoxDecoration(
-                                color: AppTheme.primaryPurpleSoft,
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              child: Column(
+                        if (_isLoading)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 20),
+                            child: WillowSkeletonGroup(lines: 4),
+                          )
+                        else if (_loadError != null && _allHistory.isEmpty)
+                          WillowErrorCard(
+                            message: _loadError!,
+                            onRetry: () => _loadHistory(showSpinner: true),
+                          )
+                        else if (filtered.isEmpty)
+                          _buildEmptyState()
+                        else
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Container(
-                                    width: 48,
-                                    height: 48,
-                                    alignment: Alignment.center,
-                                    decoration: const BoxDecoration(
-                                      color: Colors.white,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      Icons.history_rounded,
-                                      color: AppTheme.primaryPurple,
-                                      size: 24,
+                                  Expanded(
+                                    child: Text(
+                                      _sectionHeading,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(height: 12),
+                                  const SizedBox(width: 8),
                                   Text(
-                                    _searchQuery.isNotEmpty
-                                        ? 'No matching scans found'
-                                        : 'No scan history yet',
-                                    style: GoogleFonts.inter(
-                                      fontSize: 15,
+                                    '${filtered.length} products',
+                                    style: TextStyle(
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w600,
-                                      color: AppTheme.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _searchQuery.isNotEmpty
-                                        ? 'Try searching with a different product or brand name.'
-                                        : 'Scan any food packaging to build your history log here.',
-                                    textAlign: TextAlign.center,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 12,
-                                      color: AppTheme.textSecondary,
+                                      color: p.brandGreen,
                                     ),
                                   ),
                                 ],
                               ),
-                            )
-                          else
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Saved Scans',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${filtered.length} products',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppTheme.primaryPurple,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                ...filtered.map((item) {
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: _buildHistoryCard(item),
-                                  );
-                                }),
-                              ],
-                            ),
-
-                          const SizedBox(height: 16),
-
-                          // Sample Data Notice (Figma #2:2214)
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.info_outline_rounded,
-                                color: AppTheme.textMuted,
-                                size: 13,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Illustrative products & scores. Not medical advice.',
-                                style: GoogleFonts.inter(
-                                  fontSize: 10,
-                                  color: AppTheme.textMuted,
-                                ),
-                              ),
+                              const SizedBox(height: 12),
+                              ...filtered.map((item) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: WillowScanHistoryCard(
+                                    item: item,
+                                    onTap: () => _openScannedItem(item),
+                                    backgroundColor:
+                                        p.canvas.withValues(alpha: 0.35),
+                                    showFavoriteIcon: true,
+                                  ),
+                                );
+                              }),
                             ],
                           ),
-                          const SizedBox(height: 24),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
-  Widget _buildStatCard({required String number, required String label}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.2),
-          width: 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            number,
-            style: GoogleFonts.inter(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.textHeading,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: AppTheme.textHeading,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterPill({required int index, required String title}) {
-    final isActive = _activeFilterIndex == index;
-    return GestureDetector(
-      onTap: () => setState(() => _activeFilterIndex = index),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        decoration: BoxDecoration(
-          gradient: isActive ? AppTheme.filterActiveGradient : null,
-          color: isActive ? null : Colors.white,
-          borderRadius: BorderRadius.circular(100),
-          border: isActive ? null : Border.all(color: AppTheme.borderLight),
-        ),
-        child: Text(
-          title,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-            color: isActive ? Colors.white : AppTheme.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHistoryCard(ScanHistoryItem item) {
-    final score = item.riskScore;
-    final isGood = score >= 75;
-    final isMid = score >= 60 && score < 75;
-
-    final mediaBg = isGood
-        ? const Color(0xFFD4FAF0)
-        : (isMid ? const Color(0xFFFFF3D4) : const Color(0xFFFFE8E8));
-
-    return GestureDetector(
-      onTap: () => _openScannedItem(item),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-          border: Border.all(color: AppTheme.borderLight, width: 1),
-        ),
-        child: Row(
-          children: [
-            // Media thumbnail
-            Container(
-              width: 62,
-              height: 74,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: mediaBg,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                Icons.inventory_2_outlined,
-                color: isGood
-                    ? AppTheme.tealAccent
-                    : (isMid ? AppTheme.amberWarning : AppTheme.redDanger),
-                size: 28,
-              ),
-            ),
-            const SizedBox(width: 12),
-
-            // Product information
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.productName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${item.category} · ${item.timeAgo}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  // Score pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      gradient: AppTheme.scoreGradient(score),
-                      borderRadius: BorderRadius.circular(100),
-                    ),
-                    child: Text(
-                      '$score/100',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
+                        const SizedBox(height: 16),
+                        const WillowFooterNotice(showBrandPromise: false),
+                        const SizedBox(height: 12),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-
-            // Chevron container
-            Container(
-              width: 28,
-              height: 28,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: mediaBg,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.chevron_right_rounded,
-                size: 16,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final hasAnyHistory = _allHistory.isNotEmpty;
+    final isSearchingOrFiltering =
+        _searchQuery.isNotEmpty || (_activeFilterIndex != 0 && hasAnyHistory);
+
+    if (!isSearchingOrFiltering) {
+      return const WillowSearchEmptyState(
+        icon: Icons.history_rounded,
+        title: 'No scan history yet',
+        subtitle: 'Scan any food packaging to build your history log here.',
+      );
+    }
+
+    final querySummary = _searchQuery.isNotEmpty
+        ? 'No scans matching "${_searchCtrl.text.trim()}"'
+        : 'No scans in "$_sectionHeading"';
+
+    return WillowSearchEmptyState(
+      icon: Icons.filter_alt_off_rounded,
+      title: querySummary,
+      subtitle: 'Try clearing your search or switching back to all scans.',
+      actionLabel: 'Reset filters',
+      onAction: () {
+        _searchCtrl.clear();
+        setState(() {
+          _searchQuery = '';
+          _activeFilterIndex = 0;
+        });
+      },
+    );
+  }
+
+  Widget _buildStatCard({
+    required int? value,
+    required String label,
+    required WillowPalette p,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.border, width: 1),
+        boxShadow: p.subtleShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: value != null
+                ? WillowAnimatedCounter(
+                    value: value,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  )
+                : Text(
+                    '—',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: p.textMuted,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,5 +1,6 @@
 /// Data layer — mirrors D1 Ingredients & Aliases, D2 Category Configuration,
 /// D3 Generic Risk Profiles, D4 Alternatives Data from the Level 1/2 DFDs.
+library ingredient_data;
 
 enum Severity { clean, watch, high }
 
@@ -23,7 +24,7 @@ class IngredientEntry {
   const IngredientEntry(this.canonical, this.aliases, this.severity, this.effect);
 }
 
-final List<IngredientEntry> ingredientDb = [
+const List<IngredientEntry> ingredientDb = [
   IngredientEntry('Monosodium Glutamate', ['msg', 'ajinomoto', 'e621', 'monosodium glutamate'], Severity.watch,
       'Flavor enhancer linked to headaches and flushing in sensitive individuals.'),
   IngredientEntry('Partially Hydrogenated Oil',
@@ -88,7 +89,7 @@ class CategoryProfile {
   const CategoryProfile(this.keywords, this.genericRisk, this.note);
 }
 
-final Map<String, CategoryProfile> categoryProfiles = {
+const Map<String, CategoryProfile> categoryProfiles = {
   'Namkeen / Fried Snacks': CategoryProfile(
       ['namkeen', 'bhujia', 'chips', 'mixture', 'sev', 'chivda', 'fryums'], 42,
       'This category is typically fried in reused oil and high in sodium.'),
@@ -107,6 +108,9 @@ final Map<String, CategoryProfile> categoryProfiles = {
   'Dairy': CategoryProfile(
       ['milk', 'curd', 'paneer', 'cheese', 'dairy', 'yogurt'], 64,
       'Moderate risk category — watch for added sugar in flavored variants.'),
+  'Instant Foods / Ready-to-Eat': CategoryProfile(
+      ['noodle', 'instant', 'oats', 'pasta', 'macaroni', 'soup'], 52,
+      'Instant foods often contain excess sodium, flavor enhancers, and refined carbs.'),
 };
 
 class Alternative {
@@ -116,7 +120,7 @@ class Alternative {
   const Alternative(this.name, this.score, this.price);
 }
 
-final Map<String, List<Alternative>> alternativesDb = {
+const Map<String, List<Alternative>> alternativesDb = {
   'Namkeen / Fried Snacks': [
     Alternative('Roasted Makhana', 81, '₹80 / 100g'),
     Alternative('Baked Chana Chaat Mix', 74, '₹90 / 100g'),
@@ -139,6 +143,9 @@ final Map<String, List<Alternative>> alternativesDb = {
   'Dairy': [
     Alternative('Plain Unsweetened Curd', 92, '₹45 / 400g'),
   ],
+  'Instant Foods / Ready-to-Eat': [
+    Alternative('Plain Rolled Oats + Fresh Spices', 88, '₹65 / pack'),
+  ],
   'Uncategorized': [
     Alternative('A cleaner product in the same aisle', 75, 'Comparable price band'),
   ],
@@ -154,7 +161,7 @@ class SampleProduct {
 }
 
 const List<SampleProduct> sampleProducts = [
-  SampleProduct('Masala Oats', 'Beverages', true,
+  SampleProduct('Masala Oats', 'Instant Foods / Ready-to-Eat', true,
       'Oats, Mixed Vegetables, Salt, Turmeric, Spices, Citric Acid, Artificial Flavoring', '10012345006789'),
   SampleProduct('Classic Salted Chips', 'Namkeen / Fried Snacks', true,
       'Potatoes, Palm Oil, Salt, MSG, Acesulfame K, Sodium Benzoate (E211)', '10098765004321'),
@@ -244,17 +251,27 @@ AnalysisResult runAnalysis({
 
   final matched = <MatchedIngredient>[];
   final unknown = <String>[];
+  final seenCanonicals = <String>{};
   for (final token in tokens) {
     final lower = token.toLowerCase();
+    // Skip negated claims such as "no added sugar", "sugar free", or "unsalted".
+    final isNegated = RegExp(r'\b(no|free|without|zero|unsalted)\b').hasMatch(lower);
     IngredientEntry? hit;
     for (final entry in ingredientDb) {
-      if (entry.aliases.any((a) => lower.contains(a))) {
+      if (isNegated &&
+          (entry.canonical == 'Refined Sugar' || entry.canonical == 'Excess Sodium')) {
+        continue;
+      }
+      if (entry.aliases.any((a) =>
+          RegExp(r'\b' + RegExp.escape(a) + r'\b').hasMatch(lower))) {
         hit = entry;
         break;
       }
     }
     if (hit != null) {
-      matched.add(MatchedIngredient(token, hit));
+      if (seenCanonicals.add(hit.canonical)) {
+        matched.add(MatchedIngredient(token, hit));
+      }
     } else {
       unknown.add(token);
     }

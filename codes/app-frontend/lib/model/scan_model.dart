@@ -1,6 +1,36 @@
 /// Models for Willow Food Safety Scanner — includes Open Food Facts enrichment fields.
 library scan_model;
 
+int _asInt(dynamic v, [int fallback = 0]) {
+  if (v is int) return v;
+  if (v is num) return v.round();
+  if (v == null) return fallback;
+  final parsed = double.tryParse(v.toString());
+  return parsed?.round() ?? fallback;
+}
+
+int? _asIntOrNull(dynamic v) {
+  if (v == null) return null;
+  if (v is int) return v;
+  if (v is num) return v.round();
+  return double.tryParse(v.toString())?.round();
+}
+
+double? _asDoubleOrNull(dynamic v) {
+  if (v == null) return null;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v.toString());
+}
+
+List<String> _asStringList(dynamic v) {
+  if (v is! List) return const [];
+  return v.map((e) => e.toString()).toList();
+}
+
+Map<String, dynamic> _asMap(dynamic v) {
+  return v is Map<String, dynamic> ? v : const {};
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Gemini AI Analysis Models
 // ─────────────────────────────────────────────────────────────────────────────
@@ -27,13 +57,13 @@ class GeminiHarmfulIngredient {
 
   factory GeminiHarmfulIngredient.fromJson(Map<String, dynamic> json) {
     return GeminiHarmfulIngredient(
-      name: json['name'] as String? ?? '',
-      category: json['category'] as String? ?? '',
-      riskLevel: json['risk_level'] as String? ?? 'Low',
-      potentialConcerns: List<String>.from(json['potential_concerns'] as List? ?? []),
-      explanation: json['explanation'] as String? ?? '',
+      name: json['name']?.toString() ?? '',
+      category: json['category']?.toString() ?? '',
+      riskLevel: json['risk_level']?.toString() ?? 'Low',
+      potentialConcerns: _asStringList(json['potential_concerns']),
+      explanation: json['explanation']?.toString() ?? '',
       doseDependency: json['dose_dependency'] == true,
-      precautions: json['precautions'] as String? ?? '',
+      precautions: json['precautions']?.toString() ?? '',
     );
   }
 }
@@ -64,21 +94,21 @@ class GeminiMacronutrients {
     required this.dataSource,
   });
 
-  bool get hasData => caloriesKcal != null || totalFatG != null || proteinG != null;
+  bool get hasData =>
+      caloriesKcal != null || totalFatG != null || proteinG != null;
 
   factory GeminiMacronutrients.fromJson(Map<String, dynamic> json) {
-    double? parse(dynamic v) => v == null ? null : double.tryParse(v.toString());
     return GeminiMacronutrients(
-      caloriesKcal: parse(json['calories_kcal']),
-      carbohydratesG: parse(json['carbohydrates_g']),
-      proteinG: parse(json['protein_g']),
-      totalFatG: parse(json['total_fat_g']),
-      saturatedFatG: parse(json['saturated_fat_g']),
-      transFatG: parse(json['trans_fat_g']),
-      dietaryFibreG: parse(json['dietary_fibre_g']),
-      totalSugarG: parse(json['total_sugar_g']),
-      addedSugarG: parse(json['added_sugar_g']),
-      dataSource: json['data_source'] as String? ?? 'not_available',
+      caloriesKcal: _asDoubleOrNull(json['calories_kcal']),
+      carbohydratesG: _asDoubleOrNull(json['carbohydrates_g']),
+      proteinG: _asDoubleOrNull(json['protein_g']),
+      totalFatG: _asDoubleOrNull(json['total_fat_g']),
+      saturatedFatG: _asDoubleOrNull(json['saturated_fat_g']),
+      transFatG: _asDoubleOrNull(json['trans_fat_g']),
+      dietaryFibreG: _asDoubleOrNull(json['dietary_fibre_g']),
+      totalSugarG: _asDoubleOrNull(json['total_sugar_g']),
+      addedSugarG: _asDoubleOrNull(json['added_sugar_g']),
+      dataSource: json['data_source']?.toString() ?? 'not_available',
     );
   }
 }
@@ -101,23 +131,24 @@ class GeminiNutritionalAssessment {
 
   factory GeminiNutritionalAssessment.fromJson(Map<String, dynamic> json) {
     return GeminiNutritionalAssessment(
-      overallRating: json['overall_rating'] as String? ?? 'Unrated',
-      proteinAssessment: json['protein_assessment'] as String? ?? '',
-      sugarAssessment: json['sugar_assessment'] as String? ?? '',
-      fatAssessment: json['fat_assessment'] as String? ?? '',
-      overallSummary: json['overall_summary'] as String? ?? '',
+      overallRating: json['overall_rating']?.toString() ?? 'Unrated',
+      proteinAssessment: json['protein_assessment']?.toString() ?? '',
+      sugarAssessment: json['sugar_assessment']?.toString() ?? '',
+      fatAssessment: json['fat_assessment']?.toString() ?? '',
+      overallSummary: json['overall_summary']?.toString() ?? '',
     );
   }
 }
 
 /// Full Gemini AI product analysis wrapping all sub-models.
 class GeminiProductAnalysis {
-  final String status; // 'success' | 'fallback'
+  final String status; // 'success' | 'fallback' | 'error'
   final List<GeminiHarmfulIngredient> harmfulIngredients;
   final GeminiMacronutrients macronutrients;
   final GeminiNutritionalAssessment nutritionalAssessment;
   final String ingredientSummary;
   final String healthRecommendation;
+  final List<AlternativeSwap> healthyAlternatives;
 
   GeminiProductAnalysis({
     required this.status,
@@ -126,25 +157,32 @@ class GeminiProductAnalysis {
     required this.nutritionalAssessment,
     required this.ingredientSummary,
     required this.healthRecommendation,
+    this.healthyAlternatives = const [],
   });
 
   bool get isAiPowered => status == 'success';
 
   factory GeminiProductAnalysis.fromJson(Map<String, dynamic> json) {
-    final pa = json['product_analysis'] as Map<String, dynamic>? ?? {};
-    final hiList = (pa['harmful_ingredients'] as List? ?? [])
-        .map((e) => GeminiHarmfulIngredient.fromJson(e as Map<String, dynamic>))
+    final pa = _asMap(json['product_analysis']);
+    final hiList = (pa['harmful_ingredients'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(GeminiHarmfulIngredient.fromJson)
         .toList();
-    final macroJson = pa['macronutrients'] as Map<String, dynamic>? ?? {};
-    final assessJson = pa['nutritional_assessment'] as Map<String, dynamic>? ?? {};
+    final macroJson = _asMap(pa['macronutrients']);
+    final assessJson = _asMap(pa['nutritional_assessment']);
+    final alts = (pa['healthy_alternatives'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AlternativeSwap.fromJson)
+        .toList();
 
     return GeminiProductAnalysis(
-      status: json['status'] as String? ?? 'fallback',
+      status: json['status']?.toString() ?? 'fallback',
       harmfulIngredients: hiList,
       macronutrients: GeminiMacronutrients.fromJson(macroJson),
       nutritionalAssessment: GeminiNutritionalAssessment.fromJson(assessJson),
-      ingredientSummary: pa['ingredient_summary'] as String? ?? '',
-      healthRecommendation: pa['health_recommendation'] as String? ?? '',
+      ingredientSummary: pa['ingredient_summary']?.toString() ?? '',
+      healthRecommendation: pa['health_recommendation']?.toString() ?? '',
+      healthyAlternatives: alts,
     );
   }
 }
@@ -166,11 +204,11 @@ class FlaggedIngredient {
 
   factory FlaggedIngredient.fromJson(Map<String, dynamic> json) {
     return FlaggedIngredient(
-      canonical: json['canonical'] ?? '',
-      riskLevel: json['risk_level'] ?? 'watch',
-      healthEffects: json['health_effects'] ?? '',
-      fssaiRef: json['fssai_ref'],
-      rawToken: json['raw_token'] ?? json['canonical'] ?? '',
+      canonical: json['canonical']?.toString() ?? '',
+      riskLevel: json['risk_level']?.toString() ?? 'watch',
+      healthEffects: json['health_effects']?.toString() ?? '',
+      fssaiRef: json['fssai_ref']?.toString(),
+      rawToken: json['raw_token']?.toString() ?? json['canonical']?.toString() ?? '',
     );
   }
 }
@@ -188,9 +226,9 @@ class CleanIngredient {
 
   factory CleanIngredient.fromJson(Map<String, dynamic> json) {
     return CleanIngredient(
-      canonical: json['canonical'] ?? '',
-      healthEffects: json['health_effects'] ?? '',
-      rawToken: json['raw_token'] ?? json['canonical'] ?? '',
+      canonical: json['canonical']?.toString() ?? '',
+      healthEffects: json['health_effects']?.toString() ?? '',
+      rawToken: json['raw_token']?.toString() ?? json['canonical']?.toString() ?? '',
     );
   }
 }
@@ -207,6 +245,7 @@ class AlternativeSwap {
   final List<String> avoidedIngredients;
   final List<String> keyBenefits;
   final String? swapType; // 'Packaged Brand', 'Whole Food Alternative', 'Clean Label'
+  final String priceBand; // 'Budget', 'Mid', 'Premium'
 
   AlternativeSwap({
     required this.name,
@@ -218,21 +257,57 @@ class AlternativeSwap {
     this.avoidedIngredients = const [],
     this.keyBenefits = const [],
     this.swapType,
+    this.priceBand = 'Mid',
   });
 
   factory AlternativeSwap.fromJson(Map<String, dynamic> json) {
+    final priceStr = (json['price'] ?? '').toString();
+    final rawBand = (json['price_band'] ?? '').toString().trim();
+    String resolvedBand = rawBand;
+    if (resolvedBand.isEmpty) {
+      final lower = priceStr.toLowerCase();
+      final numMatch = RegExp(r'(\d+)').firstMatch(priceStr);
+      final numericPrice = numMatch != null ? int.tryParse(numMatch.group(1)!) : null;
+      if (lower.contains('budget') || (numericPrice != null && numericPrice <= 60)) {
+        resolvedBand = 'Budget';
+      } else if (lower.contains('premium') ||
+          lower.contains('higher') ||
+          (numericPrice != null && numericPrice >= 150)) {
+        resolvedBand = 'Premium';
+      } else {
+        resolvedBand = 'Mid';
+      }
+    }
     return AlternativeSwap(
-      name: json['name'] ?? '',
-      score: json['score'] is int ? json['score'] : int.tryParse(json['score'].toString()) ?? 75,
-      price: json['price'] ?? '',
-      note: json['note'],
-      brand: json['brand'],
-      whyHealthier: json['why_healthier'] ?? json['note'],
-      avoidedIngredients: List<String>.from(json['avoided_ingredients'] ?? []),
-      keyBenefits: List<String>.from(json['key_benefits'] ?? []),
-      swapType: json['swap_type'],
+      name: json['name']?.toString() ?? '',
+      score: _asInt(json['score'], 75),
+      price: priceStr,
+      note: json['note']?.toString(),
+      brand: json['brand']?.toString(),
+      whyHealthier: json['why_healthier']?.toString() ?? json['note']?.toString(),
+      avoidedIngredients: _asStringList(json['avoided_ingredients']),
+      keyBenefits: _asStringList(json['key_benefits']),
+      swapType: json['swap_type']?.toString(),
+      priceBand: resolvedBand,
     );
   }
+}
+
+class ScanRetakeException implements Exception {
+  final String message;
+  final List<String> qualityIssues;
+  final List<String> suggestions;
+  final double confidence;
+
+  ScanRetakeException({
+    required this.message,
+    this.qualityIssues = const [],
+    this.suggestions = const [],
+    this.confidence = 0.0,
+  });
+
+  @override
+  String toString() => message;
 }
 
 class AiAlternativesResult {
@@ -257,19 +332,18 @@ class AiAlternativesResult {
   bool get isAiPowered => status == 'success';
 
   factory AiAlternativesResult.fromJson(Map<String, dynamic> json) {
-    final rawAlts = json['alternatives'] as List? ?? [];
+    final rawAlts = json['alternatives'] as List? ?? const [];
     return AiAlternativesResult(
-      status: json['status'] as String? ?? 'fallback',
-      productName: json['product_name'] as String? ?? '',
-      category: json['category'] as String? ?? '',
-      currentScore: json['current_score'] is int
-          ? json['current_score']
-          : int.tryParse(json['current_score']?.toString() ?? ''),
-      summary: json['summary'] as String? ?? '',
+      status: json['status']?.toString() ?? 'fallback',
+      productName: json['product_name']?.toString() ?? '',
+      category: json['category']?.toString() ?? '',
+      currentScore: _asIntOrNull(json['current_score']),
+      summary: json['summary']?.toString() ?? '',
       alternatives: rawAlts
-          .map((a) => AlternativeSwap.fromJson(a as Map<String, dynamic>))
+          .whereType<Map<String, dynamic>>()
+          .map(AlternativeSwap.fromJson)
           .toList(),
-      groceryTips: List<String>.from(json['grocery_tips'] as List? ?? []),
+      groceryTips: _asStringList(json['grocery_tips']),
     );
   }
 }
@@ -297,20 +371,15 @@ class OffNutrients {
   });
 
   factory OffNutrients.fromJson(Map<String, dynamic> json) {
-    double? parseDouble(dynamic v) {
-      if (v == null) return null;
-      return double.tryParse(v.toString());
-    }
-
     return OffNutrients(
-      energyKcal: parseDouble(json['energy_kcal']),
-      fatG: parseDouble(json['fat_g']),
-      saturatedFatG: parseDouble(json['saturated_fat_g']),
-      carbohydratesG: parseDouble(json['carbohydrates_g']),
-      sugarsG: parseDouble(json['sugars_g']),
-      fiberG: parseDouble(json['fiber_g']),
-      proteinsG: parseDouble(json['proteins_g']),
-      saltG: parseDouble(json['salt_g']),
+      energyKcal: _asDoubleOrNull(json['energy_kcal']),
+      fatG: _asDoubleOrNull(json['fat_g']),
+      saturatedFatG: _asDoubleOrNull(json['saturated_fat_g']),
+      carbohydratesG: _asDoubleOrNull(json['carbohydrates_g']),
+      sugarsG: _asDoubleOrNull(json['sugars_g']),
+      fiberG: _asDoubleOrNull(json['fiber_g']),
+      proteinsG: _asDoubleOrNull(json['proteins_g']),
+      saltG: _asDoubleOrNull(json['salt_g']),
     );
   }
 }
@@ -346,22 +415,24 @@ class OffData {
   });
 
   factory OffData.fromJson(Map<String, dynamic> json) {
-    final tags = json['health_tags'] as Map<String, dynamic>? ?? {};
-    final nutrJson = json['nutrients'] as Map<String, dynamic>?;
+    final tags = _asMap(json['health_tags']);
+    final nutrJson = json['nutrients'];
 
     return OffData(
-      offProductName: json['off_product_name'],
-      offBrands: json['off_brands'],
-      offImageUrl: json['off_image_url'],
-      nutriscoreGrade: json['nutriscore_grade'],
-      nutriscoreScore: json['nutriscore_score'] is int ? json['nutriscore_score'] : null,
-      novaGroup: json['nova_group'] is int ? json['nova_group'] : null,
-      additives: List<String>.from(json['additives'] ?? []),
-      aiInsight: json['ai_insight'],
-      healthBenefit: tags['health_benefit'],
-      bestTimeToEat: tags['best_time_to_eat'],
-      nutrients: nutrJson != null ? OffNutrients.fromJson(nutrJson) : null,
-      ingredientsText: json['ingredients_text'],
+      offProductName: json['off_product_name']?.toString(),
+      offBrands: json['off_brands']?.toString(),
+      offImageUrl: json['off_image_url']?.toString(),
+      nutriscoreGrade: json['nutriscore_grade']?.toString(),
+      nutriscoreScore: _asIntOrNull(json['nutriscore_score']),
+      novaGroup: _asIntOrNull(json['nova_group']),
+      additives: _asStringList(json['additives']),
+      aiInsight: json['ai_insight']?.toString(),
+      healthBenefit: tags['health_benefit']?.toString(),
+      bestTimeToEat: tags['best_time_to_eat']?.toString(),
+      nutrients: nutrJson is Map<String, dynamic>
+          ? OffNutrients.fromJson(nutrJson)
+          : null,
+      ingredientsText: json['ingredients_text']?.toString(),
     );
   }
 }
@@ -381,10 +452,15 @@ class ProductAnalysis {
   final List<AlternativeSwap> alternatives;
   final int? scanId;
   final bool isFavorite;
+  final String? rawText;
+  final String? provider;
+  final String? imageUri;
 
   // Open Food Facts enrichment
   final OffData? offData;
   final int? blendedScore;
+  // Vision-OCR extracted nutrition table per 100g/100ml (when printed on label)
+  final Map<String, dynamic>? nutritionData;
 
   ProductAnalysis({
     required this.productName,
@@ -401,49 +477,119 @@ class ProductAnalysis {
     required this.alternatives,
     this.scanId,
     this.isFavorite = false,
+    this.rawText,
+    this.provider,
+    this.imageUri,
     this.offData,
     this.blendedScore,
+    this.nutritionData,
   });
 
   /// The best available health score (blended if OFF data present, else local)
   int get displayScore => blendedScore ?? riskScore;
 
+  /// Flattened ingredient tokens across flagged, clean, and unknown lists.
+  List<String> get allIngredients => [
+        ...flagged.map((f) => f.rawToken.isNotEmpty ? f.rawToken : f.canonical),
+        ...clean.map((c) => c.rawToken.isNotEmpty ? c.rawToken : c.canonical),
+        ...unknown,
+      ].where((s) => s.isNotEmpty).toList();
+
+  ProductAnalysis copyWith({
+    int? scanId,
+    bool? isFavorite,
+  }) {
+    return ProductAnalysis(
+      productName: productName,
+      category: category,
+      riskScore: riskScore,
+      scoreLabel: scoreLabel,
+      confidence: confidence,
+      isFallback: isFallback,
+      fallbackNote: fallbackNote,
+      fssaiNumber: fssaiNumber,
+      flagged: flagged,
+      clean: clean,
+      unknown: unknown,
+      alternatives: alternatives,
+      scanId: scanId ?? this.scanId,
+      isFavorite: isFavorite ?? this.isFavorite,
+      rawText: rawText,
+      provider: provider,
+      imageUri: imageUri,
+      offData: offData,
+      blendedScore: blendedScore,
+      nutritionData: nutritionData,
+    );
+  }
+
+  /// Reconstructs a [ProductAnalysis] from a saved [ScanHistoryItem] for opening ResultsScreen.
+  factory ProductAnalysis.fromHistoryItem(ScanHistoryItem item) {
+    final label = item.riskScore >= 75
+        ? 'Great choice'
+        : item.riskScore >= 50
+            ? 'Moderate choice'
+            : 'Room to improve';
+    return ProductAnalysis(
+      productName: item.productName,
+      category: item.category,
+      riskScore: item.riskScore,
+      scoreLabel: label,
+      confidence: item.confidence,
+      isFallback: item.isFallback,
+      fallbackNote: item.fallbackNote,
+      fssaiNumber: item.fssaiNumber,
+      flagged: item.flagged,
+      clean: item.clean,
+      unknown: item.unknown,
+      alternatives: const [],
+      scanId: item.id,
+      isFavorite: item.isFavorite,
+    );
+  }
+
   factory ProductAnalysis.fromJson(Map<String, dynamic> json) {
-    final flaggedList = (json['flagged'] as List? ?? [])
-        .map((f) => FlaggedIngredient.fromJson(f as Map<String, dynamic>))
+    final flaggedList = (json['flagged'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FlaggedIngredient.fromJson)
         .toList();
 
-    final cleanList = (json['clean'] as List? ?? [])
-        .map((c) => CleanIngredient.fromJson(c as Map<String, dynamic>))
+    final cleanList = (json['clean'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(CleanIngredient.fromJson)
         .toList();
 
-    final altList = (json['alternatives'] as List? ?? [])
-        .map((a) => AlternativeSwap.fromJson(a as Map<String, dynamic>))
+    final altList = (json['alternatives'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AlternativeSwap.fromJson)
         .toList();
 
-    final unknownList = (json['unknown'] as List? ?? [])
-        .map((u) => u.toString())
-        .toList();
-
-    final offJson = json['off_data'] as Map<String, dynamic>?;
+    final unknownList = _asStringList(json['unknown']);
+    final offJson = json['off_data'];
 
     return ProductAnalysis(
-      productName: json['product_name'] ?? 'Packaged Food',
-      category: json['category'] ?? 'Namkeen / Fried Snacks',
-      riskScore: json['risk_score'] is int ? json['risk_score'] : int.tryParse(json['risk_score'].toString()) ?? 50,
-      scoreLabel: json['score_label'] ?? 'Moderate',
-      confidence: json['confidence'] is int ? json['confidence'] : int.tryParse(json['confidence'].toString()) ?? 50,
+      productName: json['product_name']?.toString() ?? 'Packaged Food',
+      category: json['category']?.toString() ?? 'Namkeen / Fried Snacks',
+      riskScore: _asInt(json['risk_score'], 50),
+      scoreLabel: json['score_label']?.toString() ?? 'Moderate',
+      confidence: _asInt(json['confidence'], 50),
       isFallback: json['is_fallback'] == true || json['is_fallback'] == 1,
-      fallbackNote: json['fallback_note'],
-      fssaiNumber: json['fssai_number'],
+      fallbackNote: json['fallback_note']?.toString(),
+      fssaiNumber: json['fssai_number']?.toString(),
       flagged: flaggedList,
       clean: cleanList,
       unknown: unknownList,
       alternatives: altList,
-      scanId: json['scan_id'] is int ? json['scan_id'] : int.tryParse(json['scan_id']?.toString() ?? ''),
+      scanId: _asIntOrNull(json['scan_id']),
       isFavorite: json['is_favorite'] == true || json['is_favorite'] == 1,
-      offData: offJson != null ? OffData.fromJson(offJson) : null,
-      blendedScore: json['blended_score'] is int ? json['blended_score'] : null,
+      rawText: json['raw_text']?.toString(),
+      provider: json['provider']?.toString(),
+      imageUri: json['image_uri']?.toString(),
+      offData: offJson is Map<String, dynamic> ? OffData.fromJson(offJson) : null,
+      blendedScore: _asIntOrNull(json['blended_score']),
+      nutritionData: json['nutrition_data'] is Map<String, dynamic>
+          ? Map<String, dynamic>.from(json['nutrition_data'] as Map)
+          : null,
     );
   }
 }
@@ -481,27 +627,38 @@ class ScanHistoryItem {
     this.unknown = const [],
   });
 
-  String get timeAgo {
-    if (createdAt.isEmpty) return 'Recent';
+  DateTime? get parsedCreatedAt {
+    if (createdAt.isEmpty) return null;
     try {
-      final dt = DateTime.parse(createdAt);
-      final diff = DateTime.now().difference(dt);
-      if (diff.inMinutes < 60) {
-        return '${diff.inMinutes <= 0 ? 1 : diff.inMinutes}m ago';
+      // SQLite CURRENT_TIMESTAMP produces "YYYY-MM-DD HH:MM:SS" in UTC without timezone info.
+      final hasTz = createdAt.endsWith('Z') ||
+          RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(createdAt);
+      if (!hasTz && RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}').hasMatch(createdAt)) {
+        return DateTime.parse('${createdAt.replaceFirst(' ', 'T')}Z').toLocal();
       }
-      if (diff.inHours < 24) {
-        return '${diff.inHours}h ago';
-      }
-      if (diff.inDays == 1) return 'Yesterday';
-      if (diff.inDays < 7) return '${diff.inDays}d ago';
-      return '${dt.day}/${dt.month}/${dt.year}';
+      return DateTime.parse(createdAt).toLocal();
     } catch (_) {
-      return createdAt;
+      return null;
     }
   }
 
+  String get timeAgo {
+    final dt = parsedCreatedAt;
+    if (dt == null) return createdAt.isEmpty ? 'Recent' : createdAt;
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes <= 0 ? 1 : diff.inMinutes}m ago';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours}h ago';
+    }
+    if (diff.inDays == 1) return 'Yesterday';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${dt.day}/${dt.month}/${dt.year}';
+  }
+
   factory ScanHistoryItem.fromJson(Map<String, dynamic> json) {
-    final rawFlagged = json['flagged'] as List? ?? [];
+    final rawFlagged = json['flagged'] as List? ?? const [];
     final flaggedList = rawFlagged
         .map((f) => f is Map<String, dynamic>
             ? FlaggedIngredient.fromJson(f)
@@ -513,7 +670,7 @@ class ScanHistoryItem {
               ))
         .toList();
 
-    final rawClean = json['clean'] as List? ?? [];
+    final rawClean = json['clean'] as List? ?? const [];
     final cleanList = rawClean
         .map((c) => c is Map<String, dynamic>
             ? CleanIngredient.fromJson(c)
@@ -524,24 +681,53 @@ class ScanHistoryItem {
               ))
         .toList();
 
-    final rawUnknown = json['unknown'] as List? ?? [];
-    final unknownList = rawUnknown.map((u) => u.toString()).toList();
+    final rawUnknown = _asStringList(json['unknown']);
 
     return ScanHistoryItem(
-      id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
-      productName: json['product_name'] ?? 'Product',
-      category: json['category'] ?? 'General Food',
-      riskScore: json['risk_score'] is int ? json['risk_score'] : 50,
-      confidence: json['confidence'] is int ? json['confidence'] : 50,
-      flaggedCount: json['flagged_count'] is int ? json['flagged_count'] : flaggedList.length,
-      fssaiNumber: json['fssai_number'],
+      id: _asInt(json['id']),
+      productName: json['product_name']?.toString() ?? 'Product',
+      category: json['category']?.toString() ?? 'General Food',
+      riskScore: _asInt(json['risk_score'], 50),
+      confidence: _asInt(json['confidence'], 50),
+      flaggedCount: _asInt(json['flagged_count'], flaggedList.length),
+      fssaiNumber: json['fssai_number']?.toString(),
       isFavorite: json['is_favorite'] == true || json['is_favorite'] == 1,
-      createdAt: json['created_at'] ?? '',
+      createdAt: json['created_at']?.toString() ?? '',
       isFallback: json['is_fallback'] == true || json['is_fallback'] == 1,
-      fallbackNote: json['fallback_note'],
+      fallbackNote: json['fallback_note']?.toString(),
       flagged: flaggedList,
       clean: cleanList,
-      unknown: unknownList,
+      unknown: rawUnknown,
+    );
+  }
+}
+
+/// Entry from the FSSAI ingredient & additive database (`/api/ingredients`).
+class FssaiIngredientEntry {
+  final int id;
+  final String canonicalName;
+  final String category;
+  final String riskLevel;
+  final String healthEffects;
+  final String fssaiRef;
+
+  const FssaiIngredientEntry({
+    required this.id,
+    required this.canonicalName,
+    required this.category,
+    required this.riskLevel,
+    required this.healthEffects,
+    required this.fssaiRef,
+  });
+
+  factory FssaiIngredientEntry.fromJson(Map<String, dynamic> json) {
+    return FssaiIngredientEntry(
+      id: _asInt(json['id']),
+      canonicalName: json['canonical_name']?.toString() ?? '',
+      category: json['category']?.toString() ?? 'General',
+      riskLevel: json['risk_level']?.toString() ?? 'watch',
+      healthEffects: json['health_effects']?.toString() ?? '',
+      fssaiRef: json['fssai_ref']?.toString() ?? '',
     );
   }
 }

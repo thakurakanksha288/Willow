@@ -27,25 +27,28 @@ def analyze_product_endpoint():
         nutritional assessment, ingredient summary, and health recommendation.
     """
     data = request.get_json(silent=True)
-    if data is None:
+    if not isinstance(data, dict):
         return jsonify({
             "status": "error",
             "error": "Invalid request body. Expected JSON object with 'ingredients' field."
         }), 400
 
-    raw_ingredients = data.get("ingredients")
-    if not raw_ingredients:
-        return jsonify({
-            "status": "error",
-            "error": "Field 'ingredients' is required and must not be empty."
-        }), 400
+    raw_name = data.get("product_name")
+    product_name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
 
-    # Parse ingredients whether sent as a list or a comma-separated string
-    ingredients = parse_raw_ingredients(raw_ingredients)
+    raw_ingredients = data.get("ingredients")
+    ingredients = []
+    if raw_ingredients and isinstance(raw_ingredients, (list, str)):
+        ingredients = parse_raw_ingredients(raw_ingredients)
+
+    # Allow single-ingredient or fallback products to be analyzed by product_name when ingredients list is empty
+    if not ingredients and product_name:
+        ingredients = [product_name]
+
     if not ingredients:
         return jsonify({
             "status": "error",
-            "error": "No valid ingredients found in the 'ingredients' field."
+            "error": "Field 'ingredients' is required and must be a non-empty list or string (or provide 'product_name')."
         }), 400
 
     nutrition_data = data.get("nutrition_data")
@@ -54,8 +57,6 @@ def analyze_product_endpoint():
             "status": "error",
             "error": "Field 'nutrition_data' must be a JSON object (or null)."
         }), 400
-
-    product_name = (data.get("product_name") or "").strip() or None
 
     try:
         result = analyze_product(
@@ -97,11 +98,19 @@ def ai_alternatives_endpoint():
         Structured JSON with AI-powered healthier food alternatives, rationale,
         avoided harmful ingredients, and smart shopping tips.
     """
-    data = request.get_json(silent=True) or {}
-    product_name = (data.get("product_name") or "").strip() or "Packaged Food Product"
-    category = (data.get("category") or "").strip() or None
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    raw_name = data.get("product_name")
+    product_name = (raw_name.strip() if isinstance(raw_name, str) else "") or "Packaged Food Product"
+    raw_cat = data.get("category")
+    category = (raw_cat.strip() if isinstance(raw_cat, str) else "") or None
     raw_ingredients = data.get("ingredients")
-    ingredients = parse_raw_ingredients(raw_ingredients) if raw_ingredients else None
+    ingredients = (
+        parse_raw_ingredients(raw_ingredients)
+        if isinstance(raw_ingredients, (list, str)) and raw_ingredients
+        else None
+    )
     current_score = data.get("current_score")
     if current_score is not None:
         try:
@@ -109,9 +118,11 @@ def ai_alternatives_endpoint():
         except (ValueError, TypeError):
             current_score = None
 
-    flagged_ingredients = data.get("flagged_ingredients")
-    if flagged_ingredients and isinstance(flagged_ingredients, list):
-        flagged_ingredients = [str(f).strip() for f in flagged_ingredients if str(f).strip()]
+    raw_flagged = data.get("flagged_ingredients")
+    if isinstance(raw_flagged, str) and raw_flagged.strip():
+        flagged_ingredients = parse_raw_ingredients(raw_flagged) or None
+    elif isinstance(raw_flagged, list):
+        flagged_ingredients = [str(f).strip() for f in raw_flagged if str(f).strip()] or None
     else:
         flagged_ingredients = None
 

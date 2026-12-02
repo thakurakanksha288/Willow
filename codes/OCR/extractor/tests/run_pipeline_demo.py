@@ -8,9 +8,17 @@ Run: python3 tests/run_pipeline_demo.py
 
 import sys
 import os
+import shutil
 import pytesseract
 
-pytesseract.pytesseract.tesseract_cmd = r"D:/tesseract-ocr/tesseract.exe"
+if not shutil.which("tesseract"):
+    for candidate in (
+        r"C:/Program Files/Tesseract-OCR/tesseract.exe",
+        r"D:/tesseract-ocr/tesseract.exe",
+    ):
+        if os.path.exists(candidate):
+            pytesseract.pytesseract.tesseract_cmd = candidate
+            break
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from extraction import TesseractExtractor, parse_ingredient_list

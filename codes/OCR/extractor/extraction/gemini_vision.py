@@ -20,20 +20,28 @@ for p in [Path(__file__).resolve().parent / ".env", Path(__file__).resolve().par
 EXTRACTION_PROMPT = (
     "You are an expert food packaging vision scanner for Indian packaged food products.\n"
     "Look at the package image and perform verbatim extraction:\n"
-    "1. Find the INGREDIENT LIST and transcribe it EXACTLY as written on the packaging as a single comma-separated line.\n"
-    "2. If an FSSAI 14-digit license number is visible (e.g. Lic. No. 10012345678901), note it as FSSAI: <number>.\n"
-    "3. If a product title is clearly visible on the pack, note it as PRODUCT: <title>.\n\n"
+    "1. Find the PRODUCT title clearly visible on the pack.\n"
+    "2. If an FSSAI 14-digit license number is visible (e.g. Lic. No. 10012345678901), transcribe the 14 digits.\n"
+    "3. Find the INGREDIENT LIST and transcribe it EXACTLY as written as a single comma-separated line. "
+    "If the pack is a single-ingredient staple (e.g. Mustard Oil, Ghee, Honey, Oats) and states the ingredient or product type, list it (e.g. Mustard Oil).\n"
+    "4. If a NUTRITION INFORMATION / NUTRITION FACTS table is visible, extract ONLY the printed numeric values per 100g or 100ml into a compact single-line JSON object using these exact keys (omit or set null for any value not printed): "
+    '{"calories_kcal": number|null, "carbohydrates_g": number|null, "protein_g": number|null, "total_fat_g": number|null, "saturated_fat_g": number|null, "trans_fat_g": number|null, "dietary_fibre_g": number|null, "total_sugar_g": number|null, "added_sugar_g": number|null, "sodium_mg": number|null}.\n\n'
     "Rules:\n"
-    "- Only transcribe text that is actually visible on the package.\n"
+    "- Only transcribe text and numbers actually visible on the package. Never guess or invent nutrition values.\n"
     "- Do not classify, judge, explain, or alter any ingredient name.\n"
-    "- If no ingredient list is visible anywhere, respond with exactly: NO_INGREDIENT_LIST_FOUND\n"
-    "- Output format:\n"
+    "- Output format (exact prefixes, one per line):\n"
     "PRODUCT: <product name or UNKNOWN>\n"
     "FSSAI: <14-digit number if visible or NONE>\n"
-    "INGREDIENTS: <comma-separated ingredients>\n"
+    "INGREDIENTS: <comma-separated ingredients or NONE>\n"
+    "NUTRITION_JSON: <single-line JSON object or NONE>\n"
 )
 
-DEFAULT_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+DEFAULT_MODEL = (
+    os.environ.get("GEMINI_VISION_MODEL")
+    or os.environ.get("GEMINI_ANALYSIS_MODEL")
+    or os.environ.get("GEMINI_MODEL")
+    or "gemini-3.5-flash-lite"
+)
 
 
 class GeminiVisionExtractor(IngredientExtractor):
@@ -52,19 +60,22 @@ class GeminiVisionExtractor(IngredientExtractor):
 
         try:
             from google import genai
+            from google.genai import types
+            from PIL import Image
+
             client = genai.Client(api_key=self.api_key)
-            uploaded_file = client.files.upload(file=image_path)
+            with Image.open(image_path) as img:
+                img.load()
+                image_copy = img.copy()
 
-            interaction = client.interactions.create(
+            response = client.models.generate_content(
                 model=self.model,
-                input=[
-                    {"type": "text", "text": EXTRACTION_PROMPT},
-                    {"type": "image", "uri": uploaded_file.uri, "mime_type": uploaded_file.mime_type},
-                ],
+                contents=[EXTRACTION_PROMPT, image_copy],
+                config=types.GenerateContentConfig(temperature=0.1),
             )
-            raw_text = (interaction.output_text or "").strip()
+            raw_text = (response.text or "").strip()
 
-            if "NO_INGREDIENT_LIST_FOUND" in raw_text:
+            if not raw_text or raw_text == "NO_INGREDIENT_LIST_FOUND":
                 return ExtractionResult(raw_text="", confidence=0.0, provider=f"gemini:{self.model}")
 
             confidence = 0.95 if "[unclear]" not in raw_text and len(raw_text) > 10 else 0.65
@@ -77,7 +88,7 @@ class GeminiVisionExtractor(IngredientExtractor):
                 return ExtractionResult(
                     raw_text=res.raw_text,
                     confidence=res.confidence,
-                    provider=f"tesseract-fallback (gemini failed: {str(e)[:50]})"
+                    provider=f"tesseract-fallback (gemini failed: {str(e)[:80]})"
                 )
             except Exception:
                 raise ExtractionError(f"Extraction failed via Gemini and local fallback: {e}")
